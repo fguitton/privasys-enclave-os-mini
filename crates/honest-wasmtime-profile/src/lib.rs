@@ -32,11 +32,13 @@ compile_error!("select a Wasmtime role or the descriptor-only profile surface");
 /// Explicit profile ceiling; deployments must budget enclave heap and peak relocation.
 pub const MAX_LINEAR_MEMORY: u64 = 1024 * 1024 * 1024 * 1024;
 
-/// Translate a declared cap into the initial fuel counter. Zero omits the
-/// operator cap while retaining metering within the signed metrics range.
+/// The wire value for metering without an operator-selected instruction cap.
+pub const METER_ONLY_FUEL: u64 = u64::MAX;
+
+/// Translate the admitted fuel setting into the initial metering counter.
 #[must_use]
 pub const fn metered_fuel_budget(declared_cap: u64) -> u64 {
-    if declared_cap == 0 {
+    if declared_cap == METER_ONLY_FUEL {
         i64::MAX as u64
     } else {
         declared_cap
