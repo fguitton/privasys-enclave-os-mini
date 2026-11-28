@@ -148,9 +148,9 @@ impl WasmEngine {
         let mut store = honest_wasmtime_profile::new_store(&self.engine, host);
 
         // ── Fuel / resource limits ─────────────────────────────
-        // Fuel limits prevent infinite loops from hanging the enclave.
+        // Keep metering even when the caller omits the instruction cap.
         store
-            .set_fuel(fuel)
+            .set_fuel(honest_wasmtime_profile::metered_fuel_budget(fuel))
             .map_err(|e| format!("WASM fuel installation failed: {}", e))?;
 
         // The shared authenticated profile enables epoch interruption, for

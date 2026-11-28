@@ -32,6 +32,17 @@ compile_error!("select a Wasmtime role or the descriptor-only profile surface");
 /// Explicit profile ceiling; deployments must budget enclave heap and peak relocation.
 pub const MAX_LINEAR_MEMORY: u64 = 1024 * 1024 * 1024 * 1024;
 
+/// Translate a declared cap into the initial fuel counter. Zero omits the
+/// operator cap while retaining metering within the signed metrics range.
+#[must_use]
+pub const fn metered_fuel_budget(declared_cap: u64) -> u64 {
+    if declared_cap == 0 {
+        i64::MAX as u64
+    } else {
+        declared_cap
+    }
+}
+
 /// Construct a bounded store without coupling limits to the host context type.
 pub fn new_store<T: 'static>(engine: &wasmtime::Engine, data: T) -> wasmtime::Store<T> {
     let mut store = wasmtime::Store::new(engine, data);
