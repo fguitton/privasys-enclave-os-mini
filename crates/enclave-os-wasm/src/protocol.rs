@@ -307,6 +307,7 @@ pub struct WasmLoad {
     ///
     /// Each `wasm_call` invocation starts with this many fuel units.
     /// When the budget is exhausted, the WASM instance traps.
+    /// `u64::MAX` requests metering without a configured cap.
     /// Defaults to 10 000 000 (~a few hundred ms of compute) when absent.
     #[serde(default)]
     pub max_fuel: Option<u64>,
