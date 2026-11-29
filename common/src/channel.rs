@@ -52,6 +52,9 @@
 //! must never be interpreted as Honest's request-correlated connect messages.
 //! `Tick` (0x0B, conn_id zero, empty payload) is a generic scheduling hint,
 //! delivered even when the optional peer listener is disabled.
+//! The host proxy keeps at most one published tick unread. A due hint waits
+//! for its predecessor and for queue credit without entering the pending
+//! transport FIFO.
 //!
 //! # Queue layout
 //!

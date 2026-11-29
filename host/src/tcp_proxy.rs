@@ -61,6 +61,11 @@ fn scheduling_tick_due(elapsed: Duration, congested: bool) -> bool {
     !congested && elapsed >= TICK_INTERVAL
 }
 
+/// A published tick is unread while its exclusive end is inside (tail, head].
+fn tick_unread(head: u64, tail: u64, end: u64) -> bool {
+    head.wrapping_sub(end) < head.wrapping_sub(tail)
+}
+
 /// Errno for a non-blocking connect in progress. The host only runs on
 /// Linux (SGX); `WouldBlock` covers other platforms as a fallback.
 #[cfg(target_os = "linux")]
@@ -247,8 +252,10 @@ pub struct TcpProxy {
     /// Bounded credit backlog when the enclave's SPSC queue is full.
     pending_to_enclave: VecDeque<Vec<u8>>,
     pending_to_enclave_bytes: usize,
-    /// Last scheduling tick offered, including ingress-only deployments.
+    /// Last scheduling tick published, including ingress-only deployments.
     last_tick: Instant,
+    /// Exclusive end of that tick in this proxy's sole-producer data ring.
+    tick_end: Option<u64>,
 }
 
 impl TcpProxy {
@@ -343,6 +350,7 @@ impl TcpProxy {
             pending_to_enclave: VecDeque::new(),
             pending_to_enclave_bytes: 0,
             last_tick: Instant::now(),
+            tick_end: None,
         })
     }
 
@@ -411,7 +419,7 @@ impl TcpProxy {
         info!("TCP proxy thread stopped");
     }
 
-    /// Offer one scheduling tick without building a backlog under backpressure.
+    /// Offer one scheduling tick without building a backlog in either queue.
     fn send_tick_if_due(&mut self) -> bool {
         if !scheduling_tick_due(
             self.last_tick.elapsed(),
@@ -419,7 +427,15 @@ impl TcpProxy {
         ) {
             return false;
         }
-        self.send_to_enclave(channel::encode_channel_msg(ChannelMsgType::Tick, 0, &[]));
+        let (head, tail) = self.data_tx.diagnostic_positions();
+        if self.tick_end.is_some_and(|end| tick_unread(head, tail, end)) {
+            return false;
+        }
+        let tick = channel::encode_channel_msg(ChannelMsgType::Tick, 0, &[]);
+        if !self.publish_to_enclave(&tick) {
+            return false;
+        }
+        self.tick_end = Some(self.data_tx.diagnostic_positions().0);
         self.last_tick = Instant::now();
         true
     }
@@ -1386,15 +1402,20 @@ impl TcpProxy {
         did_work
     }
 
+    fn publish_to_enclave(&self, message: &[u8]) -> bool {
+        #[cfg(feature = "diagnostic-transfer-profile")]
+        let observation = crate::control_observation::Publication::begin();
+        if self.data_tx.try_send(message).is_err() {
+            return false;
+        }
+        #[cfg(feature = "diagnostic-transfer-profile")]
+        observation.sent(message);
+        true
+    }
+
     fn send_to_enclave(&mut self, message: Vec<u8>) {
-        if self.pending_to_enclave.is_empty() {
-            #[cfg(feature = "diagnostic-transfer-profile")]
-            let observation = crate::control_observation::Publication::begin();
-            if self.data_tx.try_send(&message).is_ok() {
-                #[cfg(feature = "diagnostic-transfer-profile")]
-                observation.sent(&message);
-                return;
-            }
+        if self.pending_to_enclave.is_empty() && self.publish_to_enclave(&message) {
+            return;
         }
         if self.pending_to_enclave_bytes.saturating_add(message.len()) > MAX_PENDING_TO_ENCLAVE {
             error!(
@@ -1414,13 +1435,9 @@ impl TcpProxy {
         let Some(message) = self.pending_to_enclave.front() else {
             return false;
         };
-        #[cfg(feature = "diagnostic-transfer-profile")]
-        let observation = crate::control_observation::Publication::begin();
-        if self.data_tx.try_send(message).is_err() {
+        if !self.publish_to_enclave(message) {
             return false;
         }
-        #[cfg(feature = "diagnostic-transfer-profile")]
-        observation.sent(message);
         let sent = self.pending_to_enclave.pop_front().expect("front existed");
         self.pending_to_enclave_bytes -= sent.len();
         true
@@ -1620,12 +1637,33 @@ mod tests {
         assert!(scheduling_tick_due(Duration::from_millis(10), false));
         assert!(scheduling_tick_due(Duration::from_millis(20), false));
         assert!(!scheduling_tick_due(Duration::from_secs(1), true));
+        assert!(tick_unread(3, u64::MAX - 4, 1));
+        assert!(tick_unread(3, u64::MAX - 4, u64::MAX - 2));
+        assert!(!tick_unread(3, 1, 1));
+        assert!(!tick_unread(3, 1, u64::MAX - 2));
         let mut fixture = TransportFixture::new();
         fixture.proxy.peer_listener = None;
         let due = Instant::now() - TICK_INTERVAL;
+        let before = channel::encode_tcp_close(15);
+        let after = channel::encode_tcp_data(17, b"after the tick");
+        let later = channel::encode_tcp_close(18);
+        fixture.proxy.send_to_enclave(before.clone());
         fixture.proxy.last_tick = due;
         assert!(fixture.proxy.send_tick_if_due());
         let tick = channel::encode_channel_msg(ChannelMsgType::Tick, 0, &[]);
+        fixture.proxy.send_to_enclave(after.clone());
+        fixture.proxy.send_to_enclave(later.clone());
+        fixture.proxy.last_tick = due;
+        for _ in 0..256 {
+            assert!(!fixture.proxy.send_tick_if_due());
+        }
+        assert!(fixture.proxy.pending_to_enclave.is_empty());
+        assert_eq!(fixture.from_host.try_recv(), Some(before));
+        assert!(!fixture.proxy.send_tick_if_due());
+        assert_eq!(fixture.from_host.try_recv(), Some(tick.clone()));
+        assert_eq!(fixture.from_host.try_recv(), Some(after));
+        assert!(fixture.proxy.send_tick_if_due());
+        assert_eq!(fixture.from_host.try_recv(), Some(later));
         assert_eq!(fixture.from_host.try_recv(), Some(tick.clone()));
         assert!(fixture.from_host.try_recv().is_none());
 
@@ -1634,9 +1672,14 @@ mod tests {
         assert!(!fixture.proxy.send_tick_if_due());
         assert!(fixture.from_host.try_recv().is_none());
 
-        // Fill the actual enclave queue, then retain one close notification.
+        // A full ring cannot turn a due hint into a pending transport frame.
         let close = channel::encode_tcp_close(17);
         while fixture.proxy.data_tx.try_send(&close).is_ok() {}
+        fixture.proxy.last_tick = due;
+        assert!(!fixture.proxy.send_tick_if_due());
+        assert_eq!(fixture.proxy.last_tick, due);
+        assert!(fixture.proxy.pending_to_enclave.is_empty());
+        // The close still needs its original reliable credit-backed path.
         fixture.proxy.send_to_enclave(close.clone());
         assert_eq!(fixture.proxy.pending_to_enclave.len(), 1);
         fixture.proxy.last_tick = due;
