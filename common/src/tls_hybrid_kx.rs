@@ -34,7 +34,7 @@
 //!   and shared-secret buffers.
 //! - Remaining global-heap scope: upstream `rustls::crypto::SupportedKxGroup`
 //!   and `ActiveKeyExchange` trait methods do not accept a `RetainedAllocator`
-//!   in `rustls 0.23.45`, and `ring::kx_group::X25519` allocates its classical
+//!   in `rustls 0.23.46`, and `ring::kx_group::X25519` allocates its classical
 //!   exchange state, share, and `SharedSecret` on the global heap. Within that
 //!   trait boundary, live handshakes are still admission-gated by the connection
 //!   pool, `ActiveX25519MlKem768` keeps its `1216 B` client share inline,
