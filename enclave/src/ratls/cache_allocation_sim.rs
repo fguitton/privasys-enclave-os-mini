@@ -544,12 +544,18 @@ fn check_sync_origin(pool: &Arc<AllocationPoolV1>) -> Result<(), &'static str> {
         .checked_add(configuration)
         .and_then(|bytes| bytes.checked_add(metadata))
         .ok_or("sync origin total")?;
-    for short in [true, false] {
-        let capacity = if short {
-            required.checked_sub(1).ok_or("sync short capacity")?
-        } else {
-            required
-        };
+    let origin_short = required.checked_sub(1).ok_or("sync short capacity")?;
+    let origin_and_holder = required
+        .checked_add(enclave_os_common::tls_hybrid_kx::hybrid_kx_client_start_bytes())
+        .ok_or("sync hybrid holder bound")?;
+    for (capacity, expected) in [
+        (origin_short, "HTTPS TLS origin allocation refused"),
+        (required, "TLS init failed: TLS allocation refused"),
+        (
+            origin_and_holder,
+            "TLS init failed: received corrupt message of type AllocationFailed",
+        ),
+    ] {
         let isolated =
             AllocationPoolV1::try_new_with_release(capacity, None).ok_or("sync isolated root")?;
         let mut io = RefuseTls {
@@ -569,17 +575,18 @@ fn check_sync_origin(pool: &Arc<AllocationPoolV1>) -> Result<(), &'static str> {
         )
         .err()
         .ok_or("sync admitted unavailable origin/child")?;
-        let expected = if short {
-            "HTTPS TLS origin allocation refused"
-        } else {
-            "TLS init failed: received corrupt message of type AllocationFailed"
-        };
         if error.phase != HttpsFetchFailurePhase::TlsBeforeDispatch
             || error.to_string() != expected
             || error.request_may_have_been_dispatched()
             || (io.connects, io.closes, io.sends) != (1, 1, 0)
             || isolated.used() != 0
         {
+            std::println!(
+                "SYNC-TLS-ALLOCATION: expected={expected:?} observed={error} phase={:?} transport={:?} retained={}",
+                error.phase,
+                (io.connects, io.closes, io.sends),
+                isolated.used(),
+            );
             return Err("sync refused constructor changed phase, transport or refund");
         }
     }
