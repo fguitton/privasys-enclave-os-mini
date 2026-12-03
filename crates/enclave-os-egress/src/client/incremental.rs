@@ -35,11 +35,11 @@ fn start_client_connection(
         let pool = pool.ok_or("trusted incremental TLS requires the original allocation pool")?;
         let origin = enclave_os_common::allocation::LoanAllocator::from_pool_unpublished(pool)
             .map_err(|_| "incremental TLS origin allocation refused".to_string())?;
-        let connection = enclave_os_common::tls_hybrid_kx::with_handshake_budget(
-            Some(pool),
-            || ClientConnection::new_with_allocator(config, name, origin.owned_allocator()),
-        )
-        .map_err(|error| format!("incremental TLS init failed: {error}"))?;
+        let connection =
+            enclave_os_common::tls_hybrid_kx::with_handshake_budget(Some(pool), || {
+                ClientConnection::new_with_allocator(config, name, origin.owned_allocator())
+            })
+            .map_err(|error| format!("incremental TLS init failed: {error}"))?;
         origin.activate_release_notification();
         Ok(connection)
     }

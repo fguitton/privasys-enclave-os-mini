@@ -522,16 +522,20 @@ fn start_connection(
                 "HTTPS TLS origin allocation refused",
             )
         })?;
-        let connection = enclave_os_common::tls_hybrid_kx::with_handshake_budget(
-            Some(pool),
-            || ClientConnection::new_with_allocator(config, server_name, allocator.owned_allocator()),
-        )
-        .map_err(|error| {
-            HttpsFetchError::new(
-                HttpsFetchFailurePhase::TlsBeforeDispatch,
-                format!("TLS init failed: {error}"),
-            )
-        })?;
+        let connection =
+            enclave_os_common::tls_hybrid_kx::with_handshake_budget(Some(pool), || {
+                ClientConnection::new_with_allocator(
+                    config,
+                    server_name,
+                    allocator.owned_allocator(),
+                )
+            })
+            .map_err(|error| {
+                HttpsFetchError::new(
+                    HttpsFetchFailurePhase::TlsBeforeDispatch,
+                    format!("TLS init failed: {error}"),
+                )
+            })?;
         allocator.activate_release_notification();
         Ok(connection)
     }

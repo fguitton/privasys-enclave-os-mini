@@ -136,10 +136,10 @@ fn pair_with_all_pools(
     let client = ClientConfig::builder_with_provider(Arc::new(
         enclave_os_common::tls_hybrid_kx::default_provider(),
     ))
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .unwrap()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+    .with_protocol_versions(&[&rustls::version::TLS13])
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     #[cfg(feature = "fallible-allocation-v1")]
     let client = {
         crate::client::check_configuration_owner(&roots);
@@ -2085,9 +2085,7 @@ fn checked_retained_tls_config() {
                 enclave_os_common::tls_hybrid_kx::hybrid_kx_server_handshake_bytes();
             let free = config_pool.capacity().checked_sub(retained_used).unwrap();
             assert!(free >= handshake_bytes);
-            let blocker_bytes = free
-                .checked_sub(handshake_bytes - 1)
-                .unwrap();
+            let blocker_bytes = free.checked_sub(handshake_bytes - 1).unwrap();
             let blocker = config_pool.reserve(blocker_bytes).unwrap();
             let first_flight = flight(&mut client);
             assert!(

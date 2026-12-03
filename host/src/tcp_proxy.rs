@@ -428,7 +428,10 @@ impl TcpProxy {
             return false;
         }
         let (head, tail) = self.data_tx.diagnostic_positions();
-        if self.tick_end.is_some_and(|end| tick_unread(head, tail, end)) {
+        if self
+            .tick_end
+            .is_some_and(|end| tick_unread(head, tail, end))
+        {
             return false;
         }
         let tick = channel::encode_channel_msg(ChannelMsgType::Tick, 0, &[]);

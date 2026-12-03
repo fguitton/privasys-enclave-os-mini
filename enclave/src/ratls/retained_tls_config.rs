@@ -116,10 +116,10 @@ impl RetainedTlsConfig {
         self,
         accepted: rustls::server::Accepted,
     ) -> Result<RetainedConnection, (rustls::Error, rustls::server::AcceptedAlert)> {
-        let connection = enclave_os_common::tls_hybrid_kx::with_handshake_budget(
-            Some(self.pool()),
-            || accepted.into_connection(Arc::clone(&self.0.config)),
-        )?;
+        let connection =
+            enclave_os_common::tls_hybrid_kx::with_handshake_budget(Some(self.pool()), || {
+                accepted.into_connection(Arc::clone(&self.0.config))
+            })?;
         Ok(RetainedConnection {
             connection,
             _retained: self,
@@ -361,10 +361,9 @@ impl RetainedConnection {
         self.connection.write_tls(writer)
     }
     pub(crate) fn process_new_packets(&mut self) -> Result<rustls::IoState, rustls::Error> {
-        enclave_os_common::tls_hybrid_kx::with_handshake_budget(
-            Some(self._retained.pool()),
-            || self.connection.process_new_packets(),
-        )
+        enclave_os_common::tls_hybrid_kx::with_handshake_budget(Some(self._retained.pool()), || {
+            self.connection.process_new_packets()
+        })
     }
     pub(crate) fn reader(&mut self) -> rustls::Reader<'_> {
         self.connection.reader()

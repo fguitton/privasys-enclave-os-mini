@@ -159,7 +159,10 @@ fn same_pool(a: Option<&Arc<AllocationPoolV1>>, b: Option<&Arc<AllocationPoolV1>
     }
 }
 
-fn retain_returned_bytes(origin: Option<&Arc<AllocationPoolV1>>, bytes: usize) -> Result<(), Error> {
+fn retain_returned_bytes(
+    origin: Option<&Arc<AllocationPoolV1>>,
+    bytes: usize,
+) -> Result<(), Error> {
     ACTIVE_HANDSHAKE.with(|cell| {
         let mut scope = cell.borrow_mut();
         if !same_pool(origin, scope.as_ref().map(|s| &s.pool)) {
@@ -169,7 +172,9 @@ fn retain_returned_bytes(origin: Option<&Arc<AllocationPoolV1>>, bytes: usize) -
             if scope.returned.is_some() {
                 return Err(Error::General(String::new()));
             }
-            let lease = scope.pool.reserve_unpublished(bytes)
+            let lease = scope
+                .pool
+                .reserve_unpublished(bytes)
                 .ok_or_else(|| Error::General(String::new()))?;
             scope.returned = Some(lease);
         }
@@ -181,7 +186,11 @@ fn retain_returned_bytes(origin: Option<&Arc<AllocationPoolV1>>, bytes: usize) -
 // Construction can fail after reservation and must leave rollback silent.
 fn publish_returned<T>(value: T) -> T {
     ACTIVE_HANDSHAKE.with(|cell| {
-        if let Some(lease) = cell.borrow().as_ref().and_then(|scope| scope.returned.as_ref()) {
+        if let Some(lease) = cell
+            .borrow()
+            .as_ref()
+            .and_then(|scope| scope.returned.as_ref())
+        {
             lease.activate_release_notification();
         }
     });
@@ -514,11 +523,7 @@ impl ActiveKeyExchange for ActiveX25519MlKem768 {
 
         retain_returned_bytes(self.pool.as_ref(), hybrid_kx_client_complete_bytes())?;
 
-        let classical = self
-            .payload
-            .classical
-            .take()
-            .ok_or(INVALID_KEY_SHARE)?;
+        let classical = self.payload.classical.take().ok_or(INVALID_KEY_SHARE)?;
         let classical_secret = classical.complete(classical_share)?;
         let pq_secret = self
             .payload
@@ -546,11 +551,7 @@ impl ActiveKeyExchange for ActiveX25519MlKem768 {
         if !same_pool(self.pool.as_ref(), current_handshake_pool().as_ref()) {
             return Err(Error::General(String::new()));
         }
-        let classical = self
-            .payload
-            .classical
-            .take()
-            .ok_or(INVALID_KEY_SHARE)?;
+        let classical = self.payload.classical.take().ok_or(INVALID_KEY_SHARE)?;
         classical.complete(peer_pub_key)
     }
 
@@ -690,7 +691,9 @@ pub struct CompletedHybridKxIn<A: Allocator> {
 /// Start the client side of `X25519MLKEM768`, allocating the active ML-KEM
 /// holder and the `1216 B` client share separately in `allocator`.
 #[cfg(feature = "fallible-allocation-v1")]
-pub fn start_in<A: Allocator + Clone>(allocator: A) -> Result<ActiveHybridKxIn<A>, HybridKxInError> {
+pub fn start_in<A: Allocator + Clone>(
+    allocator: A,
+) -> Result<ActiveHybridKxIn<A>, HybridKxInError> {
     let mut pub_key = Vec::new_in(allocator.clone());
     pub_key
         .try_reserve_exact(CLIENT_SHARE_LEN)
@@ -803,9 +806,7 @@ mod tests {
         assert_eq!(server.pub_key.len(), SERVER_SHARE_LEN);
         assert_eq!(server.secret.secret_bytes().len(), SHARED_SECRET_LEN);
 
-        let client_secret = client
-            .complete(&server.pub_key)
-            .expect("client complete");
+        let client_secret = client.complete(&server.pub_key).expect("client complete");
         assert_eq!(client_secret.secret_bytes(), server.secret.secret_bytes());
     }
 
@@ -989,7 +990,10 @@ mod tests {
 
         // 1. Happy path: separate accounting + full round-trip + zeroization on drop.
         let client = start_in(alloc.clone()).expect("client start_in");
-        assert_eq!(pool.used(), metadata + holder_backend + client_share_backend);
+        assert_eq!(
+            pool.used(),
+            metadata + holder_backend + client_share_backend
+        );
         assert_eq!(client.group(), NamedGroup::X25519MLKEM768);
         assert_eq!(client.pub_key().len(), CLIENT_SHARE_LEN);
         assert_eq!(client.hybrid_component().0, NamedGroup::X25519);
@@ -1089,8 +1093,8 @@ mod tests {
         assert_eq!(pool.used(), 0);
 
         // 4. Exact pool-capacity limit-1 refusal for client start_in.
-        let tight_short = AllocationPoolV1::new(metadata + holder_backend + client_share_backend - 1)
-            .unwrap();
+        let tight_short =
+            AllocationPoolV1::new(metadata + holder_backend + client_share_backend - 1).unwrap();
         let tight_alloc = PoolMapAllocator::try_new(&tight_short).unwrap();
         assert!(matches!(
             start_in(tight_alloc.clone()),
@@ -1126,9 +1130,13 @@ mod tests {
         std::thread_local! {
             static SERVER_RELEASES: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
         }
-        let server = AllocationPoolV1::new_with_release(server_bytes, Some(|| {
-            SERVER_RELEASES.with(|count| count.set(count.get() + 1));
-        })).unwrap();
+        let server = AllocationPoolV1::new_with_release(
+            server_bytes,
+            Some(|| {
+                SERVER_RELEASES.with(|count| count.set(count.get() + 1));
+            }),
+        )
+        .unwrap();
         SERVER_RELEASES.with(|count| count.set(0));
         let active = start(&full);
         in_handshake_scope(Some(&short_server), || {
@@ -1182,7 +1190,9 @@ mod tests {
         for consumer in [Some(&server), Some(&exact_start)] {
             let active = start(&exact_start);
             let (_, classical_pk) = active.hybrid_component().unwrap();
-            let result = rustls_ring::kx_group::X25519.start_and_complete(classical_pk).unwrap();
+            let result = rustls_ring::kx_group::X25519
+                .start_and_complete(classical_pk)
+                .unwrap();
             in_handshake_scope(consumer, || {
                 let secret = active.complete_hybrid_component(&result.pub_key);
                 if same_pool(consumer, Some(&exact_start)) {

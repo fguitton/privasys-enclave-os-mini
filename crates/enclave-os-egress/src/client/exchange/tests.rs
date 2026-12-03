@@ -287,17 +287,16 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
 
     // Classical-only peer interoperability: a ring-only server completes a full
     // end-to-end authenticated exchange and encrypted application write over X25519 (29).
-    let classical_server_cfg = ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_protocol_versions(&[&rustls::version::TLS13])
-    .unwrap()
-    .with_no_client_auth()
-    .with_single_cert(
-        vec![CertificateDer::from(identity.cert.clone())],
-        PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(identity.key.clone())),
-    )
-    .unwrap();
+    let classical_server_cfg =
+        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from(identity.cert.clone())],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(identity.key.clone())),
+            )
+            .unwrap();
     let classical_policy = || RaTlsPolicy {
         tee: TeeType::Sgx,
         mr_enclave: Some([7; 32]),
@@ -310,13 +309,9 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
         client_identity: None,
         dependencies: None,
     };
-    let mut classical_client = IncrementalTlsClient::new(
-        "v2.test",
-        &identity.roots(),
-        Some(classical_policy()),
-        None,
-    )
-    .unwrap();
+    let mut classical_client =
+        IncrementalTlsClient::new("v2.test", &identity.roots(), Some(classical_policy()), None)
+            .unwrap();
     let mut classical_server = ServerConnection::new(Arc::new(classical_server_cfg)).unwrap();
     let classical_req = request_with_group(
         &mut classical_client,
@@ -324,10 +319,23 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
         rustls::NamedGroup::X25519,
     );
     assert!(!classical_client.is_ready());
-    assert!(classical_client.write_plaintext(b"classical request").is_err());
-    let classical_body =
-        serde_json::to_vec(&response(&identity, &classical_server, &classical_req, false)).unwrap();
-    send(&mut classical_client, &mut classical_server, 200, &classical_body).unwrap();
+    assert!(classical_client
+        .write_plaintext(b"classical request")
+        .is_err());
+    let classical_body = serde_json::to_vec(&response(
+        &identity,
+        &classical_server,
+        &classical_req,
+        false,
+    ))
+    .unwrap();
+    send(
+        &mut classical_client,
+        &mut classical_server,
+        200,
+        &classical_body,
+    )
+    .unwrap();
     assert!(classical_client.is_ready());
     let classical_evidence = classical_client.peer_evidence().unwrap();
     assert_eq!(
@@ -457,7 +465,8 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
             }
         });
     }
-    let full_kx_pool = Pool::new_with_release(kx_start + kx_complete, Some(observe_release)).unwrap();
+    let full_kx_pool =
+        Pool::new_with_release(kx_start + kx_complete, Some(observe_release)).unwrap();
     let mut full_client = IncrementalTlsClient::new(
         "v2.test",
         &identity.roots(),
@@ -468,7 +477,9 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
     assert_eq!(full_kx_pool.used(), kx_start);
     let mut full_server = ServerConnection::new(hybrid_server_cfg).unwrap();
     let hello = full_client.collect_tls_output().unwrap();
-    full_server.read_tls(&mut std::io::Cursor::new(hello)).unwrap();
+    full_server
+        .read_tls(&mut std::io::Cursor::new(hello))
+        .unwrap();
     full_server.process_new_packets().unwrap();
     let mut flight = Vec::new();
     while full_server.wants_write() {
@@ -476,10 +487,16 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
     }
     // Observe only the plaintext ServerHello record, before the subsequent
     // certificate, Finished and application work can release other allocations.
-    assert_eq!(rustls::ContentType::from(flight[0]), rustls::ContentType::Handshake);
+    assert_eq!(
+        rustls::ContentType::from(flight[0]),
+        rustls::ContentType::Handshake
+    );
     let end = 5 + usize::from(u16::from_be_bytes([flight[3], flight[4]]));
     let (server_hello, remaining) = flight.split_at(end);
-    assert_eq!(rustls::HandshakeType::from(server_hello[5]), rustls::HandshakeType::ServerHello);
+    assert_eq!(
+        rustls::HandshakeType::from(server_hello[5]),
+        rustls::HandshakeType::ServerHello
+    );
     WATCHED.with(|slot| *slot.borrow_mut() = Some(std::sync::Arc::downgrade(&full_kx_pool)));
     RELEASED_AT.with(|events| events.borrow_mut().clear());
     full_client.feed_tls_bytes(server_hello).unwrap();

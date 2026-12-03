@@ -329,9 +329,8 @@ pub(super) fn build(
     #[cfg(not(all(feature = "fallible-allocation-v1", target_vendor = "teaclave")))]
     let allocator = rustls::RetainedAllocator::default();
 
-    let provider = try_arc(
-        enclave_os_common::tls_hybrid_kx::try_default_provider().map_err(|_| REFUSED)?,
-    )?;
+    let provider =
+        try_arc(enclave_os_common::tls_hybrid_kx::try_default_provider().map_err(|_| REFUSED)?)?;
     let time = try_arc(rustls::time_provider::DefaultTimeProvider)?;
     let builder = ClientConfig::builder_with_details(provider.clone(), time)
         .with_protocol_versions(&[&rustls::version::TLS13])

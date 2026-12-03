@@ -20,9 +20,9 @@ use core::mem;
 
 use ring::digest;
 
+use enclave_os_common::tls_hybrid_kx::default_provider;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::{ResolvesClientCert, WebPkiServerVerifier};
-use enclave_os_common::tls_hybrid_kx::default_provider;
 use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::server::WebPkiClientVerifier;
