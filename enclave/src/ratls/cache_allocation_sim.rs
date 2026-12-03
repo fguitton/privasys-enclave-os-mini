@@ -354,7 +354,8 @@ fn check_incremental_origin(pool: &Arc<AllocationPoolV1>) -> Result<(), &'static
     // These are actual owner metadata layouts, never a guessed TLS input cap:
     // Configuration uses its separately derived complete fixed graph budget.
     // One short then refuses the connection origin; exact permits only that
-    // origin and refuses its first actual ClientHello child/backend request.
+    // origin and refuses the hybrid holder. Paying that holder lets the
+    // first actual ClientHello child/backend request reach its own refusal.
     let configuration = enclave_os_egress::client::tls_configuration_allocation_bytes(
         "retained.invalid",
         &roots,
@@ -378,10 +379,23 @@ fn check_incremental_origin(pool: &Arc<AllocationPoolV1>) -> Result<(), &'static
         .checked_add(configuration)
         .and_then(|bytes| bytes.checked_add(metadata))
         .ok_or("incremental exact origin sum")?;
-    for extra in [-1_isize, 0] {
-        let capacity = only_origin
-            .checked_add_signed(extra)
-            .ok_or("incremental origin bound")?;
+    let only_origin_and_holder = only_origin
+        .checked_add(enclave_os_common::tls_hybrid_kx::hybrid_kx_client_start_bytes())
+        .ok_or("incremental hybrid holder bound")?;
+    let origin_short = only_origin
+        .checked_sub(1)
+        .ok_or("incremental origin bound")?;
+    for (capacity, expected) in [
+        (origin_short, "incremental TLS origin allocation refused"),
+        (
+            only_origin,
+            "incremental TLS init failed: TLS allocation refused",
+        ),
+        (
+            only_origin_and_holder,
+            "incremental TLS init failed: received corrupt message of type AllocationFailed",
+        ),
+    ] {
         let isolated = AllocationPoolV1::try_new_with_release(capacity, None)
             .ok_or("incremental refused pool root")?;
         let refused =
@@ -389,11 +403,6 @@ fn check_incremental_origin(pool: &Arc<AllocationPoolV1>) -> Result<(), &'static
         let error = refused
             .err()
             .ok_or("incremental admitted construction without actual child backing")?;
-        let expected = if extra < 0 {
-            "incremental TLS origin allocation refused"
-        } else {
-            "incremental TLS init failed: received corrupt message of type AllocationFailed"
-        };
         if error != expected {
             return Err("incremental refusal did not come from the expected original owner");
         }

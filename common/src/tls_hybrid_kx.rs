@@ -159,6 +159,17 @@ fn same_pool(a: Option<&Arc<AllocationPoolV1>>, b: Option<&Arc<AllocationPoolV1>
     }
 }
 
+fn handshake_allocation_refused() -> Error {
+    #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+    {
+        Error::AllocationFailed
+    }
+    #[cfg(not(all(feature = "fallible-allocation-v1", target_vendor = "teaclave")))]
+    {
+        Error::General(String::new())
+    }
+}
+
 fn retain_returned_bytes(
     origin: Option<&Arc<AllocationPoolV1>>,
     bytes: usize,
@@ -175,7 +186,7 @@ fn retain_returned_bytes(
             let lease = scope
                 .pool
                 .reserve_unpublished(bytes)
-                .ok_or_else(|| Error::General(String::new()))?;
+                .ok_or_else(handshake_allocation_refused)?;
             scope.returned = Some(lease);
         }
         Ok(())
@@ -426,7 +437,7 @@ impl SupportedKxGroup for X25519MlKem768Group {
         let holder_lease = match pool.as_ref() {
             Some(pool) => Some(
                 pool.reserve_unpublished(hybrid_kx_client_start_bytes())
-                    .ok_or_else(|| Error::General(String::new()))?,
+                    .ok_or_else(handshake_allocation_refused)?,
             ),
             None => None,
         };
@@ -448,7 +459,7 @@ impl SupportedKxGroup for X25519MlKem768Group {
             holder_lease,
         };
         #[cfg(feature = "fallible-allocation-v1")]
-        let boxed = Box::try_new(active).map_err(|_| Error::General(String::new()))?;
+        let boxed = Box::try_new(active).map_err(|_| handshake_allocation_refused())?;
         #[cfg(not(feature = "fallible-allocation-v1"))]
         let boxed = Box::new(active);
         if let Some(lease) = &boxed.holder_lease {
@@ -480,7 +491,7 @@ impl SupportedKxGroup for X25519MlKem768Group {
         let mut combined_pub_key = Vec::new();
         combined_pub_key
             .try_reserve_exact(SERVER_SHARE_LEN)
-            .map_err(|_| Error::General(String::new()))?;
+            .map_err(|_| handshake_allocation_refused())?;
         combined_pub_key.extend_from_slice(&ct.into_bytes());
         combined_pub_key.extend_from_slice(&classical.pub_key);
 
