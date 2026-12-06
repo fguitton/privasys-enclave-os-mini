@@ -737,9 +737,38 @@ pub fn decode_kv_scan_req(p: &[u8]) -> Option<KvScanRequest<'_>> {
     let end = &p[off + start_len..];
     Some((table, start, end, limit))
 }
+const KV_SCAN_INTEGER_BYTES: usize = core::mem::size_of::<u32>();
+const KV_SCAN_ENTRY_LENGTH_BYTES: usize = 2 * KV_SCAN_INTEGER_BYTES;
+
+/// Maximum scan response payload for a page of bounded keys and values.
+/// Includes the item count and both lengths per entry. The RPC header and
+/// queue frame are accounted for by their respective owners.
+pub const fn key_value_scan_payload_bytes(
+    items: usize,
+    key_bytes: usize,
+    value_bytes: usize,
+) -> Option<usize> {
+    if items > u32::MAX as usize || key_bytes > u32::MAX as usize || value_bytes > u32::MAX as usize {
+        return None;
+    }
+    let Some(entry_bytes) = KV_SCAN_ENTRY_LENGTH_BYTES.checked_add(key_bytes) else {
+        return None;
+    };
+    let Some(entry_bytes) = entry_bytes.checked_add(value_bytes) else {
+        return None;
+    };
+    let Some(entries_bytes) = items.checked_mul(entry_bytes) else {
+        return None;
+    };
+    KV_SCAN_INTEGER_BYTES.checked_add(entries_bytes)
+}
+
 pub fn encode_kv_scan_resp(entries: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
-    let total: usize = entries.iter().map(|(k, v)| 8 + k.len() + v.len()).sum();
-    let mut buf = Vec::with_capacity(4 + total);
+    let total: usize = entries
+        .iter()
+        .map(|(key, value)| KV_SCAN_ENTRY_LENGTH_BYTES + key.len() + value.len())
+        .sum();
+    let mut buf = Vec::with_capacity(KV_SCAN_INTEGER_BYTES + total);
     buf.extend_from_slice(&(entries.len() as u32).to_le_bytes());
     for (key, value) in entries {
         buf.extend_from_slice(&(key.len() as u32).to_le_bytes());
@@ -750,25 +779,25 @@ pub fn encode_kv_scan_resp(entries: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
     buf
 }
 pub fn decode_kv_scan_resp(p: &[u8]) -> Option<Vec<(Vec<u8>, Vec<u8>)>> {
-    if p.len() < 4 {
+    if p.len() < KV_SCAN_INTEGER_BYTES {
         return None;
     }
-    let count = u32::from_le_bytes(p[0..4].try_into().ok()?) as usize;
-    let mut off = 4;
+    let count = u32::from_le_bytes(p[..KV_SCAN_INTEGER_BYTES].try_into().ok()?) as usize;
+    let mut off = KV_SCAN_INTEGER_BYTES;
     let mut entries = Vec::with_capacity(count);
     for _ in 0..count {
-        if off + 4 > p.len() {
+        if off + KV_SCAN_INTEGER_BYTES > p.len() {
             return None;
         }
-        let kl = u32::from_le_bytes(p[off..off + 4].try_into().ok()?) as usize;
-        off += 4;
-        if off + kl + 4 > p.len() {
+        let kl = u32::from_le_bytes(p[off..off + KV_SCAN_INTEGER_BYTES].try_into().ok()?) as usize;
+        off += KV_SCAN_INTEGER_BYTES;
+        if off + kl + KV_SCAN_INTEGER_BYTES > p.len() {
             return None;
         }
         let key = p[off..off + kl].to_vec();
         off += kl;
-        let vl = u32::from_le_bytes(p[off..off + 4].try_into().ok()?) as usize;
-        off += 4;
+        let vl = u32::from_le_bytes(p[off..off + KV_SCAN_INTEGER_BYTES].try_into().ok()?) as usize;
+        off += KV_SCAN_INTEGER_BYTES;
         if off + vl > p.len() {
             return None;
         }
@@ -1449,6 +1478,33 @@ mod tests {
         let encoded = encode_kv_scan_resp(&entries);
         let decoded = decode_kv_scan_resp(&encoded).unwrap();
         assert_eq!(decoded, entries);
+        assert_eq!(
+            encoded,
+            [
+                2, 0, 0, 0, 2, 0, 0, 0, b'k', b'1', 2, 0, 0, 0, b'v', b'1', 2, 0, 0, 0,
+                b'k', b'2', 0, 0, 0, 0,
+            ]
+        );
+        for (items, key_bytes, value_bytes) in [(0, 0, 0), (1, 0, 0), (3, 5, 11)] {
+            let page = vec![(vec![b'k'; key_bytes], vec![b'v'; value_bytes]); items];
+            assert_eq!(
+                key_value_scan_payload_bytes(items, key_bytes, value_bytes),
+                Some(encode_kv_scan_resp(&page).len())
+            );
+        }
+
+        let message_bytes = crate::queue::max_message_bytes(crate::queue::DEFAULT_QUEUE_CAPACITY);
+        let fixed_bytes = RESP_HEADER_SIZE + key_value_scan_payload_bytes(1, 1, 0).unwrap();
+        let maximum = message_bytes - fixed_bytes;
+        for (value_bytes, fits) in [(maximum - 1, true), (maximum, true), (maximum + 1, false)] {
+            let payload = key_value_scan_payload_bytes(1, 1, value_bytes).unwrap();
+            assert_eq!(
+                framed_payload_len_valid(payload, RESP_HEADER_SIZE, message_bytes),
+                fits
+            );
+        }
+        assert_eq!(key_value_scan_payload_bytes(2, usize::MAX, 1), None);
+        assert_eq!(key_value_scan_payload_bytes(usize::MAX, 1, 1), None);
     }
 
     #[test]
