@@ -103,7 +103,7 @@ function(rust_build_host CRATE_DIR OUTPUT_NAME)
     set(_HOST_CONSUMER_ARGS "")
     if(CUSTOM_ENCLAVE_DIR)
         set(_HOST_CONSUMER_ARGS --enclave-manifest "${CUSTOM_ENCLAVE_DIR}/Cargo.toml"
-            --enclave-features "${CUSTOM_ENCLAVE_FEATURES}")
+            "--enclave-features=${CUSTOM_ENCLAVE_FEATURES}")
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CUSTOM_ENCLAVE_DIR}/Cargo.toml")
     endif()
     if(CUSTOM_ENCLAVE_CONFIG)
