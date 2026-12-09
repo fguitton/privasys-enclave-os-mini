@@ -364,7 +364,7 @@ extern "C" fn wasm_trap_trampoline() -> ! {
 unsafe extern "C" fn sgx_veh_handler(info: *mut SgxExceptionInfo) -> i32 {
     let info = &mut *info;
     let rip = info.cpu_context.rip as *const u8;
-    if !is_code_pool(rip) {
+    if code_pool_offset(rip).is_none() {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     TRAP_PC.store(info.cpu_context.rip as usize, Ordering::SeqCst);
