@@ -19,7 +19,7 @@
 //! Our solution: pre-allocate an **RWX section** in the enclave ELF binary
 //! using `global_asm!`. The `sgx_sign` tool creates EADD entries with RWX
 //! permissions for these pages. Wasmtime gets code memory from this pool
-//! (bump allocator), and data memory from the heap (standard allocator).
+//! (reusable page mappings), and data memory from the heap (standard allocator).
 //!
 //! ## C API symbols provided
 //!
@@ -27,7 +27,7 @@
 //! |------------------------------|-------------------------------------------|
 //! | `wasmtime_mmap_new`          | RWX code pool (`prot != 0`) or heap (`0`) |
 //! | `wasmtime_mprotect`          | no-op (pool=RWX, heap=RW)                 |
-//! | `wasmtime_munmap`            | heap dealloc (pool: retained)             |
+//! | `wasmtime_munmap`            | release a whole code or heap mapping     |
 //! | `wasmtime_mmap_remap`        | zero memory                               |
 //! | `wasmtime_page_size`         | 4096                                      |
 //! | `wasmtime_init_traps`        | `sgx_register_exception_handler` (VEH)    |
@@ -41,23 +41,28 @@ extern crate alloc;
 use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+mod code_pool;
+
+use code_pool::PagePool;
 
 // =========================================================================
 //  RWX Code Pool — pre-allocated executable memory
 // =========================================================================
 
-/// Size of the RWX code pool (16 MiB).
-///
-/// This is the maximum total size of pre-compiled WASM code that can be
-/// loaded into the enclave. Adjust based on your needs.
+/// Total capacity of code mappings concurrently held in the enclave.
 const CODE_POOL_SIZE: usize = 16 * 1024 * 1024;
+const PAGE_BYTES: usize = 4096;
+const CODE_POOL_PAGES: usize = CODE_POOL_SIZE / PAGE_BYTES;
+const _: () = assert!(CODE_POOL_PAGES <= u16::MAX as usize);
 
 // Define an RWX section in the enclave ELF binary.
 // The "awx" flags mean: Allocatable + Writable + eXecutable.
 // sgx_sign will create EADD entries with RWX permissions.
 core::arch::global_asm!(
     ".section .wasm_code, \"awx\", @progbits",
-    ".balign 4096",
+    ".balign {page}",
     ".globl _wasm_code_pool_start",
     "_wasm_code_pool_start:",
     ".space {size}",
@@ -65,50 +70,36 @@ core::arch::global_asm!(
     "_wasm_code_pool_end:",
     ".section .text",
     size = const CODE_POOL_SIZE,
+    page = const PAGE_BYTES,
 );
 
 extern "C" {
     static _wasm_code_pool_start: u8;
-    static _wasm_code_pool_end: u8;
 }
 
-/// Bump pointer for the RWX code pool.
-static CODE_POOL_OFFSET: AtomicUsize = AtomicUsize::new(0);
+static CODE_POOL: Mutex<PagePool<CODE_POOL_PAGES>> = Mutex::new(PagePool::new());
 
 /// Allocate `size` bytes from the RWX code pool (page-aligned).
 /// Returns null on exhaustion.
 unsafe fn code_pool_alloc(size: usize) -> *mut u8 {
-    let Some(aligned) = page_align(size) else {
+    let Some(first) = CODE_POOL
+        .lock()
+        .ok()
+        .and_then(|mut pool| pool.allocate(size / PAGE_BYTES))
+    else {
         return ptr::null_mut();
     };
-    let pool_start = &_wasm_code_pool_start as *const u8 as usize;
-
-    loop {
-        let current = CODE_POOL_OFFSET.load(Ordering::Relaxed);
-        let Some(new_offset) = current.checked_add(aligned) else {
-            return ptr::null_mut();
-        };
-        if new_offset > CODE_POOL_SIZE {
-            return ptr::null_mut(); // Pool exhausted
-        }
-        if CODE_POOL_OFFSET
-            .compare_exchange_weak(current, new_offset, Ordering::AcqRel, Ordering::Relaxed)
-            .is_ok()
-        {
-            let addr = (pool_start + current) as *mut u8;
-            // Zero the memory
-            ptr::write_bytes(addr, 0, aligned);
-            return addr;
-        }
-    }
+    let addr = (ptr::addr_of!(_wasm_code_pool_start) as usize + first * PAGE_BYTES) as *mut u8;
+    // The mapping is reserved and cannot be handed out again while we clear it.
+    // Wasmtime will receive the address only after zeroing completes.
+    ptr::write_bytes(addr, 0, size);
+    addr
 }
 
-/// Check if an address is within the RWX code pool.
-unsafe fn is_code_pool(addr: *const u8) -> bool {
-    let pool_start = &_wasm_code_pool_start as *const u8 as usize;
-    let pool_end = pool_start + CODE_POOL_SIZE;
-    let a = addr as usize;
-    a >= pool_start && a < pool_end
+unsafe fn code_pool_offset(addr: *const u8) -> Option<usize> {
+    let start = ptr::addr_of!(_wasm_code_pool_start) as usize;
+    let offset = (addr as usize).checked_sub(start)?;
+    (offset < CODE_POOL_SIZE).then_some(offset)
 }
 
 // =========================================================================
@@ -116,14 +107,14 @@ unsafe fn is_code_pool(addr: *const u8) -> bool {
 // =========================================================================
 
 fn page_align(size: usize) -> Option<usize> {
-    size.checked_add(4095)
-        .map(|n| n & !4095)
+    size.checked_add(PAGE_BYTES - 1)
+        .map(|n| n & !(PAGE_BYTES - 1))
         .filter(|n| *n != 0 && *n <= isize::MAX as usize)
 }
 
 /// Allocate page-aligned memory from the enclave heap.
 unsafe fn heap_alloc_pages(size: usize) -> *mut u8 {
-    let Ok(layout) = alloc::alloc::Layout::from_size_align(size, 4096) else {
+    let Ok(layout) = alloc::alloc::Layout::from_size_align(size, PAGE_BYTES) else {
         return ptr::null_mut();
     };
     alloc::alloc::alloc_zeroed(layout)
@@ -131,7 +122,7 @@ unsafe fn heap_alloc_pages(size: usize) -> *mut u8 {
 
 /// Deallocate page-aligned memory from the enclave heap.
 unsafe fn heap_dealloc_pages(ptr: *mut u8, size: usize) {
-    let layout = alloc::alloc::Layout::from_size_align_unchecked(size, 4096);
+    let layout = alloc::alloc::Layout::from_size_align_unchecked(size, PAGE_BYTES);
     alloc::alloc::dealloc(ptr, layout);
 }
 
@@ -206,6 +197,9 @@ pub unsafe extern "C" fn wasmtime_mmap_new(
     let use_code_pool = prot_flags != 0;
 
     let addr = if use_code_pool {
+        if size != aligned {
+            return -1;
+        }
         let ptr = code_pool_alloc(aligned);
         if ptr.is_null() {
             // Heap pages cannot become executable in this SGX mapping model.
@@ -249,22 +243,26 @@ pub unsafe extern "C" fn wasmtime_mmap_remap(addr: *mut u8, size: usize, _prot_f
     0
 }
 
-/// Unmap memory.
-///
-/// Code pool memory is NOT freed (bump allocator doesn't support individual frees).
-/// Heap memory is properly deallocated.
+/// Release the complete mapping previously returned by this platform.
 #[no_mangle]
 pub unsafe extern "C" fn wasmtime_munmap(ptr: *mut u8, size: usize) -> i32 {
     let Some(aligned) = page_align(size) else {
         return -1;
     };
-    if is_code_pool(ptr) {
-        // Code pool: can't free individual allocations from bump allocator.
-        // The memory stays allocated until enclave teardown.
+    if let Some(offset) = code_pool_offset(ptr) {
+        if size != aligned || offset % PAGE_BYTES != 0 {
+            return -1;
+        }
+        let released = CODE_POOL
+            .lock()
+            .is_ok_and(|mut pool| pool.release(offset / PAGE_BYTES, aligned / PAGE_BYTES));
+        if !released {
+            return -1;
+        }
         enclave_os_common::enclave_log_info!(
-            "[sgx_platform] munmap: code pool page {:p} ({} bytes) — retained",
-            ptr,
-            aligned
+            "[sgx_platform] munmap: code pool release {} bytes at {:p}",
+            aligned,
+            ptr
         );
     } else {
         enclave_os_common::enclave_log_info!(
@@ -287,7 +285,7 @@ pub unsafe extern "C" fn wasmtime_mprotect(ptr: *mut u8, size: usize, prot_flags
     let Some(aligned) = page_align(size) else {
         return -1;
     };
-    let in_pool = is_code_pool(ptr);
+    let in_pool = code_pool_offset(ptr).is_some();
     if prot_flags & 4 != 0 && !in_pool {
         return -1;
     }
@@ -304,7 +302,7 @@ pub unsafe extern "C" fn wasmtime_mprotect(ptr: *mut u8, size: usize, prot_flags
 /// Page size (always 4 KiB for x86-64 SGX).
 #[no_mangle]
 pub extern "C" fn wasmtime_page_size() -> usize {
-    4096
+    PAGE_BYTES
 }
 
 // =========================================================================
