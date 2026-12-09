@@ -66,7 +66,7 @@ the C-ABI symbols Wasmtime needs:
 
 | Capability | SGX Implementation |
 |------------|-------------------|
-| Code memory | 16 MiB RWX pool (`.wasm_code` ELF section, bump allocator) |
+| Code memory | 17 MiB RWX pool (`.wasm_code` ELF section, first-fit page allocator) |
 | Data memory | Standard heap allocation |
 | Memory protection | No-op (code pool = RWX, heap = RW) |
 | Trap handling | `sgx_register_exception_handler` (vectored exception) |

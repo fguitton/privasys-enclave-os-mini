@@ -4,7 +4,7 @@
 #[path = "../src/sgx_platform/code_pool.rs"]
 mod code_pool;
 
-use code_pool::PagePool;
+use code_pool::{PagePool, CODE_POOL_PAGES};
 
 #[test]
 fn code_pool_reuses_a_released_hole_without_overlapping_live_mappings() {
@@ -50,13 +50,18 @@ fn code_pool_requires_the_exact_live_mapping_to_release() {
 
 #[test]
 fn code_pool_reuses_full_capacity_across_repeated_preparation() {
-    let mut pool = PagePool::<4096>::new();
+    let mut pool = PagePool::<CODE_POOL_PAGES>::new();
     assert_eq!(pool.allocate(0), None);
-    assert_eq!(pool.allocate(4097), None);
+    assert_eq!(pool.allocate(CODE_POOL_PAGES + 1), None);
     assert_eq!(pool.allocate(usize::MAX), None);
+    assert_eq!(pool.allocate(CODE_POOL_PAGES - 1), Some(0));
+    assert_eq!(pool.allocate(1), Some(CODE_POOL_PAGES - 1));
+    assert_eq!(pool.allocate(1), None);
+    assert!(pool.release(0, CODE_POOL_PAGES - 1));
+    assert!(pool.release(CODE_POOL_PAGES - 1, 1));
     for _ in 0..128 {
-        assert_eq!(pool.allocate(4096), Some(0));
+        assert_eq!(pool.allocate(CODE_POOL_PAGES), Some(0));
         assert_eq!(pool.allocate(1), None);
-        assert!(pool.release(0, 4096));
+        assert!(pool.release(0, CODE_POOL_PAGES));
     }
 }

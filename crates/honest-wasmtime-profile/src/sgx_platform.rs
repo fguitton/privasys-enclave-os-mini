@@ -45,17 +45,11 @@ use std::sync::Mutex;
 
 mod code_pool;
 
-use code_pool::PagePool;
+use code_pool::{PagePool, CODE_POOL_PAGES, CODE_POOL_SIZE, PAGE_BYTES};
 
 // =========================================================================
 //  RWX Code Pool — pre-allocated executable memory
 // =========================================================================
-
-/// Total capacity of code mappings concurrently held in the enclave.
-const CODE_POOL_SIZE: usize = 16 * 1024 * 1024;
-const PAGE_BYTES: usize = 4096;
-const CODE_POOL_PAGES: usize = CODE_POOL_SIZE / PAGE_BYTES;
-const _: () = assert!(CODE_POOL_PAGES <= u16::MAX as usize);
 
 // Define an RWX section in the enclave ELF binary.
 // The "awx" flags mean: Allocatable + Writable + eXecutable.

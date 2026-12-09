@@ -1,6 +1,12 @@
 // Copyright (c) Privasys. All rights reserved.
 // Licensed under the GNU Affero General Public License v3.0. See LICENSE file for details.
 
+/// Total capacity of code mappings concurrently held in the enclave.
+pub(super) const CODE_POOL_SIZE: usize = 17 * 1024 * 1024;
+pub(super) const PAGE_BYTES: usize = 4096;
+pub(super) const CODE_POOL_PAGES: usize = CODE_POOL_SIZE / PAGE_BYTES;
+const _: () = assert!(CODE_POOL_SIZE % PAGE_BYTES == 0 && CODE_POOL_PAGES <= u16::MAX as usize);
+
 /// Fixed first-fit bookkeeping for the executable pool. A nonzero entry holds
 /// the length at the head of one live mapping. Searches skip mapping interiors,
 /// so removing a head makes its full range available with adjacent free pages.
