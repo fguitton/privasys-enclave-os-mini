@@ -25,6 +25,14 @@ pub const HONEST_PEER_SNI: &str = "peer.s1.invalid";
 pub const HONEST_PEER_ROUTE: &str = "/honest/v1/peer";
 pub const HONEST_BOOTSTRAP_ROUTE: &str = "/honest/v1/bootstrap";
 pub const HONEST_PROPOSAL_ROUTE: &str = "/honest/v1/proposals";
+const HONEST_PERMIT_DECISION_ROUTE: &str = "/honest/v1/ehds/permit-actions/decision";
+const HONEST_PERMIT_DISCOVERY_ROUTE: &str = "/honest/v1/ehds/permit-actions/discover";
+
+/// Match the closed permit-service request targets.
+#[must_use]
+pub fn is_honest_permit_action_path(path: &str) -> bool {
+    matches!(path, HONEST_PERMIT_DECISION_ROUTE | HONEST_PERMIT_DISCOVERY_ROUTE)
+}
 pub const HONEST_COMPONENT_STAGING_ROUTE: &str = "/honest/v1/components/staging";
 pub const HONEST_LOCAL_CONTROL_ROUTE: &str = "/honest/v1/control";
 
@@ -217,6 +225,7 @@ pub enum HonestIngressRoute {
     Peer,
     Bootstrap,
     Proposal,
+    PermitAction,
     ComponentStaging,
     PeerAuthenticationRequired,
     Denied,
@@ -271,6 +280,19 @@ pub fn classify_honest_ingress(
         && context.server_name.as_deref() != Some(HONEST_PEER_SNI)
     {
         return HonestIngressRoute::Proposal;
+    }
+    if is_honest_permit_action_path(path) {
+        let exporter = context.channel_binder.as_deref()
+            .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok());
+        return if context.ingress_class == IngressClass::ExternalNetwork
+            && context.server_name.as_deref().is_some_and(|name| name != HONEST_PEER_SNI)
+            && context.attested_endpoint.is_some()
+            && exporter.is_some_and(|value| value != [0; 32])
+        {
+            HonestIngressRoute::PermitAction
+        } else {
+            HonestIngressRoute::Denied
+        };
     }
     if matches!(
         (method, path),
@@ -417,6 +439,61 @@ mod tests {
                 &context(Some(HONEST_PEER_SNI), false),
             ),
             HonestIngressRoute::PeerAuthenticationRequired
+        );
+    }
+
+    #[test]
+    fn permit_action_routes_require_the_selected_client_endpoint_and_exporter() {
+        let mut client = context(Some("permits.s1.invalid"), false);
+        client.channel_binder = Some(vec![1; 32]);
+        assert_eq!(
+            classify_honest_ingress(&HttpMethod::Post, super::HONEST_PERMIT_DECISION_ROUTE, &client),
+            HonestIngressRoute::Denied,
+        );
+        client.attested_endpoint = Some(super::AttestedEndpointIdentity {
+            endpoint_manifest_id: [2; 16],
+            endpoint_manifest_digest: [3; 32],
+            endpoint_id: [4; 16],
+            operation_id: [5; 16],
+            workflow_generation_id: [6; 16],
+            entry_stage_id: 7,
+            workflow_id: [8; 16],
+            workflow_manifest_digest: [9; 32],
+            route_digest: [10; 32],
+            activation_epoch: 11,
+        });
+        for path in [super::HONEST_PERMIT_DECISION_ROUTE, super::HONEST_PERMIT_DISCOVERY_ROUTE] {
+            assert_eq!(
+                classify_honest_ingress(&HttpMethod::Post, path, &client),
+                HonestIngressRoute::PermitAction,
+            );
+            // Keep method refusals on the permit route so they receive no-store.
+            assert_eq!(
+                classify_honest_ingress(&HttpMethod::Get, path, &client),
+                HonestIngressRoute::PermitAction,
+            );
+        }
+        let path = super::HONEST_PERMIT_DECISION_ROUTE;
+        assert_eq!(
+            classify_honest_ingress(&HttpMethod::Post, "/honest/v1/ehds/permit-actions", &client),
+            HonestIngressRoute::Denied,
+        );
+        client.ingress_class = IngressClass::LocalControl;
+        assert_eq!(
+            classify_honest_ingress(&HttpMethod::Post, path, &client),
+            HonestIngressRoute::Denied,
+        );
+        client.ingress_class = IngressClass::ExternalNetwork;
+        client.server_name = Some(HONEST_PEER_SNI.to_owned());
+        assert_eq!(
+            classify_honest_ingress(&HttpMethod::Post, path, &client),
+            HonestIngressRoute::Denied,
+        );
+        client.server_name = Some("permits.s1.invalid".to_owned());
+        client.channel_binder = Some(vec![0; 32]);
+        assert_eq!(
+            classify_honest_ingress(&HttpMethod::Post, path, &client),
+            HonestIngressRoute::Denied,
         );
     }
 

@@ -1114,7 +1114,7 @@ impl IngressServer {
                 // session (its exporter, its peer certificate) is at hand.
                 // Every other request sees the peer evidence accepted so
                 // far on this connection and the connection's tag.
-                let result =
+                let mut result =
                     if http_req.path == enclave_os_common::attest::ATTEST_PATH {
                         let result = self.handle_attest(session, &http_req);
                         if result.status >= 400 {
@@ -1237,6 +1237,11 @@ impl IngressServer {
                 {
                     self.send_close(conn_id);
                     return false;
+                }
+                if crate::honest_ingress_profile_selected()
+                    && enclave_os_common::modules::is_honest_permit_action_path(&http_req.path)
+                {
+                    result = result.with_header("Cache-Control", "no-store");
                 }
                 // Move the body into a bounded producer; do not construct
                 // either a second HTTP body or a whole-response TLS buffer.
@@ -1664,7 +1669,11 @@ fn handle_http_request(
             base_ctx,
         ) {
             HonestIngressRoute::Operational => {}
-            HonestIngressRoute::LocalControl
+            HonestIngressRoute::PermitAction if http_req.method != HttpMethod::Post => {
+                return HttpHandleResult::err(405, "method not allowed");
+            }
+            HonestIngressRoute::PermitAction
+            | HonestIngressRoute::LocalControl
             | HonestIngressRoute::Peer
             | HonestIngressRoute::Bootstrap
             | HonestIngressRoute::Proposal
