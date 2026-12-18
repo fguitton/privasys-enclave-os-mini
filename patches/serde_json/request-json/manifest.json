@@ -1,75 +1,42 @@
 {
   "schema": 1,
   "profile": "request-json",
-  "patch_sha256": "61b91b446a495b29b989419c685014db110a534afe5298d8dfcab5abfc83e743",
+  "patch_sha256": "fe1d7bbaf8181e110a7369c098fe2afd87a236e5dddfe4ad38ffe9fe902b00cf",
   "suppliers": [
     {
       "package": "serde_json",
-      "version": "1.0.149",
-      "base_package_checksum": "83fc039473c5595ace860d8c4fafa220ff474b3fc6bfdb4293327f1a37e94d86",
-      "base_checksum_manifest_sha256": "5e4227df532656c6d7f63b2912f5d27cdfd16a32e1185ff8a80da0d46e68b658",
+      "version": "1.0.157",
+      "base_package_checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+      "base_checksum_manifest_sha256": "69134503a41230ecd8bd29df40a0bcc8ce25f5663c25c2121fdd75216ecbdce2",
       "files": [
         {
           "path": "src/de.rs",
-          "before_sha256": "2364aaa767bb40eeedd4aa24e3bf917be5e007a00bd3d911b61f9de74aa5f074",
-          "after_sha256": "b354e974368ffa56188be0f121049c8878f8bdc4f999c73ff63ddf0cf1e7eb78"
+          "before_sha256": "5e40d198a365b523633a22a33f48d188a4416b263fd1194b41447c9c965b398f",
+          "after_sha256": "4bdec673dcfd4deb452b5f667330b1b539340432d41b83d1cd5b1a79b3ba3b64"
         },
         {
           "path": "src/error.rs",
-          "before_sha256": "a13add05a63adf53d89e37effa03221d897a60486cfe360a5a958c0dd2a7e90d",
-          "after_sha256": "2e34b9fd85e58747c2fe821c47545fcb8a7e260c207a511f3f83a99491750a5a"
+          "before_sha256": "f37a72858bc1f4e815b4fe84c21b865c1f81406406f8080322817bdf1b358b9d",
+          "after_sha256": "fa38b4a618a1a2c36d29c23f71fdaba843ebce688b3522623b963e236c98ea16"
         },
         {
           "path": "src/lib.rs",
-          "before_sha256": "6cbb5e1394bd47080fb1a2305590960ea90b1690257b7ed5ee3d6ff03350cec6",
-          "after_sha256": "288705054d3e74c6bfe4effd7d3fd9caffc8c4f62d891ef71014ccb3adc88360"
+          "before_sha256": "87bed1dfddf867fd5a86bbb260e5e12e1a1d1586b4841c7456ead5c7611a4769",
+          "after_sha256": "1d3683b7781b475c7c236291a8a4bc3bbde6c5a1d5269e9161b888ce3f2ed74d"
         },
         {
           "path": "src/read.rs",
-          "before_sha256": "17a2efe49e5a6937c8d7d4a5c0b9eac84453de0f86bf8e7ee421387e82341bb3",
-          "after_sha256": "cd305e10ea44cf6f5d9e077358b1170bf8357c61c028dfe2e9d73ece33eff4e3"
+          "before_sha256": "562cc8a8ba0560d589512002e8f4f5746765d327994731e8a99c3a7b07f8cc2f",
+          "after_sha256": "77a311bffa568e9291129f68c452ccde1c1384a44297299f5003e71d4a83e32c"
         },
         {
           "path": "tests/test.rs",
-          "before_sha256": "5c6e629525978c8fd190bdbbe3d62ff391bc8c8e86c143a0087b34ae2e7923e9",
-          "after_sha256": "ad0bf15bb52d21673e3e9ecc3926e47dd733045aeec173bb24a108af97c21c16"
-        }
-      ]
-    },
-    {
-      "package": "serde_json",
-      "version": "1.0.151",
-      "base_package_checksum": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
-      "base_checksum_manifest_sha256": "9a55119e32d91e665abddabb56006cd3a0d3378f221d78d9cf6267266b420786",
-      "files": [
-        {
-          "path": "src/de.rs",
-          "before_sha256": "4998d7e252eb513be85b298e287048b4fb283882e9ba7df905f572f07200f3f3",
-          "after_sha256": "99a954f14ec06a56a14e94eaafdd3d3094b1608974daa419df97f8ec1e18556a"
-        },
-        {
-          "path": "src/error.rs",
-          "before_sha256": "a13add05a63adf53d89e37effa03221d897a60486cfe360a5a958c0dd2a7e90d",
-          "after_sha256": "2e34b9fd85e58747c2fe821c47545fcb8a7e260c207a511f3f83a99491750a5a"
-        },
-        {
-          "path": "src/lib.rs",
-          "before_sha256": "34a1ddabdcf4759d9a6c64a2e851372546d635d1a578ad902d962fef3c45de58",
-          "after_sha256": "45be78ca45b59b5781b51acec2fffdabd5d8905d3f9343dcd375eee4a3a3fdf0"
-        },
-        {
-          "path": "src/read.rs",
-          "before_sha256": "17a2efe49e5a6937c8d7d4a5c0b9eac84453de0f86bf8e7ee421387e82341bb3",
-          "after_sha256": "cd305e10ea44cf6f5d9e077358b1170bf8357c61c028dfe2e9d73ece33eff4e3"
-        },
-        {
-          "path": "tests/test.rs",
-          "before_sha256": "bfb44a3ff847299e7ae7b1801a47c273c7ae897f746d2bf2ac0a8d543143c494",
-          "after_sha256": "25a78ff7dfe5ec10c14247ddf4adf73f31603ed724bc9557be74b940b315a44b"
+          "before_sha256": "49557f9a85fa029bbb5a6bc4413b7fecaff39248f5a5045d9989464b24fd29fc",
+          "after_sha256": "586b087e5686abd28d17a23dd7ca797d114b930020f8e870c56220ae262bfac4"
         }
       ]
     }
   ],
   "routing": "Cargo paths override; original dependency/feature manifests and registry lock identity unchanged",
-  "scope": "Current Mini149/Composition151 graph-preserving profile. Admitted scratch, inline syntax errors, and exact private semantic-abort token. Ordinary custom Message/IO retain original behavior and remain separate owners. Min specialization requires the acquired supported nightly compiler; no public token type/text matching."
+  "scope": "Current serde_json 1.0.157 graph-preserving profile shared by Mini and the composition. Admitted scratch, inline syntax errors, and exact private semantic-abort token. Ordinary custom Message/IO retain original behavior and remain separate owners. Min specialization requires the acquired supported nightly compiler; no public token type/text matching."
 }

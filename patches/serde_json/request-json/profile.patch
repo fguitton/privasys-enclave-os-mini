@@ -48,7 +48,7 @@
  }
  
  impl<'a> Deserializer<read::StrRead<'a>> {
-@@ -1431,9 +1472,12 @@
+@@ -1549,9 +1590,12 @@
                  }
              }
              b'[' => {
@@ -62,7 +62,7 @@
                  }
  
                  match (ret, self.end_seq()) {
-@@ -1442,9 +1486,12 @@
+@@ -1560,9 +1604,12 @@
                  }
              }
              b'{' => {
@@ -98,10 +98,10 @@
          match self.err.code {
 -            ErrorCode::Message(_) => Category::Data,
 +            ErrorCode::Message(_) | ErrorCode::RequestSemanticAbort | ErrorCode::RequestContainerAbort => Category::Data,
+             #[cfg(feature = "raw_value")]
+             ErrorCode::NestedRawValue | ErrorCode::RawValueWhitespace => Category::Data,
              ErrorCode::Io(_) => Category::Io,
-             ErrorCode::EofWhileParsingList
-             | ErrorCode::EofWhileParsingObject
-@@ -240,6 +239,10 @@
+@@ -242,6 +241,10 @@
      /// Some I/O error occurred while serializing or deserializing.
      Io(io::Error),
  
@@ -112,7 +112,7 @@
      /// EOF while parsing a list.
      EofWhileParsingList,
  
-@@ -314,7 +317,7 @@
+@@ -324,7 +327,7 @@
      #[cold]
      pub(crate) fn syntax(code: ErrorCode, line: usize, column: usize) -> Self {
          Error {
@@ -121,7 +121,7 @@
          }
      }
  
-@@ -325,11 +328,11 @@
+@@ -335,11 +338,11 @@
      #[cold]
      pub fn io(error: io::Error) -> Self {
          Error {
@@ -135,7 +135,7 @@
          }
      }
  
-@@ -350,6 +353,7 @@
+@@ -360,6 +363,7 @@
      fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
          match self {
              ErrorCode::Message(msg) => f.write_str(msg),
@@ -143,7 +143,7 @@
              ErrorCode::Io(err) => Display::fmt(err, f),
              ErrorCode::EofWhileParsingList => f.write_str("EOF while parsing a list"),
              ErrorCode::EofWhileParsingObject => f.write_str("EOF while parsing an object"),
-@@ -398,7 +402,7 @@
+@@ -414,7 +418,7 @@
  
  impl Display for Error {
      fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -152,10 +152,13 @@
      }
  }
  
-@@ -430,10 +434,66 @@
-     }
- }
- 
+@@ -443,13 +447,69 @@
+             self.err.line,
+             self.err.column
+         )
++    }
++}
++
 +// Specialization recognizes only the exact supplier-private token type. No
 +// message text, type names, vtables, global or thread-local context participates.
 +struct RequestSemanticAbort { before_container: bool }
@@ -188,7 +191,7 @@
 +            self.err.column = column;
 +        }
 +        self
-+    }
+     }
 +    /// The current invalid-value wording, without allocating an Error message.
 +    pub fn request_invalid_value<'a>(unexpected: de::Unexpected<'a>, expected: &'static str) -> impl Display + 'a {
 +        RequestInvalidValue { unexpected, expected }
@@ -197,14 +200,14 @@
 +    pub fn request_invalid_type<'a>(unexpected: de::Unexpected<'a>, expected: &'static str) -> impl Display + 'a {
 +        RequestInvalidType { unexpected, expected }
 +    }
-+}
+ }
 +struct RequestInvalidType<'a> { unexpected: de::Unexpected<'a>, expected: &'static str }
 +impl Display for RequestInvalidType<'_> {
 +    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
 +        write!(f, "invalid type: {}, expected {}", JsonUnexpected(self.unexpected), self.expected)
 +    }
 +}
-+
+ 
 +struct RequestInvalidValue<'a> { unexpected: de::Unexpected<'a>, expected: &'static str }
 +impl Display for RequestInvalidValue<'_> {
 +    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -220,7 +223,7 @@
      }
  
      #[cold]
-@@ -483,11 +543,11 @@
+@@ -499,11 +559,11 @@
  fn make_error(mut msg: String) -> Error {
      let (line, column) = parse_line_col(&mut msg).unwrap_or((0, 0));
      Error {
@@ -256,7 +259,7 @@
  #[cfg(feature = "std")]
  use crate::io;
  #[cfg(feature = "std")]
-@@ -981,7 +984,7 @@
+@@ -1062,7 +1065,7 @@
          return;
      }
  
@@ -265,7 +268,7 @@
  
      // SAFETY: After the `reserve` call, `scratch` has at least 4 bytes of
      // allocated but uninitialized memory after its last initialized byte, which
-@@ -1009,7 +1012,7 @@
+@@ -1090,7 +1093,7 @@
                      .write(((n >> 12) & 0b0011_1111) as u8 | 0b1000_0000);
                  ptr.add(2)
                      .write(((n >> 6) & 0b0011_1111) as u8 | 0b1000_0000);
@@ -276,10 +279,12 @@
          };
 --- a/tests/test.rs
 +++ b/tests/test.rs
-@@ -596,6 +596,25 @@
-     assert_eq!(E::N(0), E::deserialize(Number::from(0)).unwrap());
- }
+@@ -598,6 +598,25 @@
+     }
  
+     assert_eq!(E::N(0), E::deserialize(Number::from(0)).unwrap());
++}
++
 +// Same original parser and Error values, with only scratch ownership supplied.
 +
 +fn from_slice_preallocated<T: de::DeserializeOwned>(input: &[u8]) -> serde_json::Result<T> {
@@ -297,12 +302,10 @@
 +    assert_eq!(scratch.capacity(), actual_capacity);
 +    assert_eq!(scratch.as_ptr(), pointer, "parser scratch reallocated");
 +    result
-+}
-+
+ }
+ 
  fn test_parse_ok<T>(tests: Vec<(&str, T)>)
- where
-     T: Clone + Debug + PartialEq + ser::Serialize + de::DeserializeOwned,
-@@ -607,6 +626,8 @@
+@@ -611,6 +630,8 @@
          let v: T = from_slice(s.as_bytes()).unwrap();
          assert_eq!(v, value.clone());
  
@@ -311,7 +314,7 @@
          // Make sure we can deserialize into a `Value`.
          let json_value: Value = from_str(s).unwrap();
          assert_eq!(json_value, to_value(&value).unwrap());
-@@ -652,6 +673,9 @@
+@@ -656,6 +677,9 @@
  
          let v: T = from_slice(s.as_bytes()).unwrap();
          assert_eq!(v, value.clone());
@@ -321,7 +324,7 @@
      }
  }
  
-@@ -669,6 +693,8 @@
+@@ -673,6 +697,8 @@
      for &(s, err) in errors {
          test_parse_err!(from_str::<T>(s) => err);
          test_parse_err!(from_slice::<T>(s.as_bytes()) => err);
@@ -330,7 +333,7 @@
      }
  }
  
-@@ -678,6 +704,8 @@
+@@ -682,6 +708,8 @@
  {
      for &(s, err) in errors {
          test_parse_err!(from_slice::<T>(s) => err);
@@ -339,7 +342,7 @@
      }
  }
  
-@@ -1065,6 +1093,12 @@
+@@ -1097,6 +1125,12 @@
  
  #[test]
  fn test_parse_string() {
