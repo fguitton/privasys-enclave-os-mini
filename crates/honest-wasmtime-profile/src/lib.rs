@@ -160,6 +160,9 @@ pub struct ProfileDescriptor {
     pub optimization_level: OptimizationLevel,
     pub nan_canonicalization: bool,
     pub parallel_compilation: bool,
+    pub heap_access_spectre_mitigation: bool,
+    pub table_access_spectre_mitigation: bool,
+    pub loop_invariant_code_motion: bool,
     pub fuel_schedule_id: &'static str,
     pub wit_package_sha256: [u8; 32],
     pub host_linker_profile_id: &'static str,
@@ -175,7 +178,7 @@ impl ProfileDescriptor {
     #[must_use]
     pub const fn canonical() -> Self {
         Self {
-            schema_version: 3,
+            schema_version: 4,
             profile_id: PROFILE_ID,
             wasmtime_commit: WASMTIME_COMMIT,
             target_triple: TARGET_TRIPLE,
@@ -205,6 +208,9 @@ impl ProfileDescriptor {
             optimization_level: OptimizationLevel::Speed,
             nan_canonicalization: true,
             parallel_compilation: false,
+            heap_access_spectre_mitigation: true,
+            table_access_spectre_mitigation: true,
+            loop_invariant_code_motion: false,
             fuel_schedule_id: FUEL_SCHEDULE_ID,
             wit_package_sha256: WIT_PACKAGE_SHA256,
             host_linker_profile_id: HOST_LINKER_PROFILE_ID,
@@ -261,6 +267,9 @@ impl ProfileDescriptor {
         bytes.push(self.optimization_level as u8);
         bytes.push(u8::from(self.nan_canonicalization));
         bytes.push(u8::from(self.parallel_compilation));
+        bytes.push(u8::from(self.heap_access_spectre_mitigation));
+        bytes.push(u8::from(self.table_access_spectre_mitigation));
+        bytes.push(u8::from(self.loop_invariant_code_motion));
         string(&mut bytes, self.fuel_schedule_id);
         bytes.extend_from_slice(&self.wit_package_sha256);
         string(&mut bytes, self.host_linker_profile_id);
@@ -371,6 +380,9 @@ fn first_mismatch(descriptor: &ProfileDescriptor) -> Option<&'static str> {
     compare!(optimization_level);
     compare!(nan_canonicalization);
     compare!(parallel_compilation);
+    compare!(heap_access_spectre_mitigation);
+    compare!(table_access_spectre_mitigation);
+    compare!(loop_invariant_code_motion);
     compare!(fuel_schedule_id);
     compare!(wit_package_sha256);
     compare!(host_linker_profile_id);
@@ -435,8 +447,35 @@ pub fn build_config(descriptor: &ProfileDescriptor) -> Result<wasmtime::Config, 
         });
         config.cranelift_nan_canonicalization(descriptor.nan_canonicalization);
         config.parallel_compilation(descriptor.parallel_compilation);
+        set_cranelift_flags(&mut config, descriptor);
     }
     Ok(config)
+}
+
+/// Apply the descriptor's Cranelift code-generation flags.
+///
+/// The pinned fork refuses to load native code compiled without both Spectre
+/// guards, or with LICM on while fuel is consumed; these flags make the
+/// compiler's choice explicit rather than a default.
+#[cfg(feature = "aot")]
+#[allow(unsafe_code)]
+fn set_cranelift_flags(config: &mut wasmtime::Config, descriptor: &ProfileDescriptor) {
+    let flag = |value: bool| if value { "true" } else { "false" };
+    // SAFETY: `cranelift_flag_set` is unsafe because an arbitrary flag can
+    // produce unsound code. These three only add Spectre guards or withhold
+    // a speculative optimisation, and `first_mismatch` admitted only their
+    // canonical values.
+    unsafe {
+        config.cranelift_flag_set(
+            "enable_heap_access_spectre_mitigation",
+            flag(descriptor.heap_access_spectre_mitigation),
+        );
+        config.cranelift_flag_set(
+            "enable_table_access_spectre_mitigation",
+            flag(descriptor.table_access_spectre_mitigation),
+        );
+        config.cranelift_flag_set("enable_licm", flag(descriptor.loop_invariant_code_motion));
+    }
 }
 
 /// Construct the canonical Wasmtime configuration.
@@ -474,14 +513,14 @@ mod tests {
             feature = "descriptor",
             not(any(feature = "runtime-sgx", feature = "aot"))
         ))]
-        assert_eq!(ProfileDescriptor::canonical().schema_version, 3);
+        assert_eq!(ProfileDescriptor::canonical().schema_version, 4);
     }
 
     #[test]
     fn canonical_descriptor_encoding_is_stable() {
         let bytes = ProfileDescriptor::canonical().to_canonical_bytes();
-        assert_eq!(&bytes[..6], b"HWTP\x03\x00");
-        assert_eq!(bytes.len(), 1250);
+        assert_eq!(&bytes[..6], b"HWTP\x04\x00");
+        assert_eq!(bytes.len(), 1253);
         assert_eq!(
             ProfileDescriptor::canonical().wasm_feature_bits,
             WASM_FEATURE_BITS
@@ -489,9 +528,9 @@ mod tests {
         assert_eq!(
             profile_digest(),
             [
-                0x81, 0x0f, 0xb1, 0xea, 0xae, 0x7b, 0x8e, 0x27, 0xe6, 0x3d, 0x70, 0x9e, 0x5b, 0xca,
-                0xca, 0x29, 0xe7, 0xc9, 0xd3, 0xdc, 0xd5, 0x6b, 0x36, 0xdc, 0x22, 0xaa, 0x72, 0x11,
-                0x8c, 0x21, 0xdf, 0xdc
+                0xe1, 0x45, 0xde, 0x48, 0xe3, 0xe2, 0x77, 0x3f, 0xc5, 0xf6, 0x97, 0x42, 0xb0, 0x6f,
+                0x7b, 0x5e, 0xe6, 0x9d, 0x16, 0x73, 0xfa, 0xe0, 0x7a, 0x00, 0x65, 0x85, 0x8e, 0x83,
+                0x31, 0xa4, 0xbc, 0x20
             ]
         );
     }

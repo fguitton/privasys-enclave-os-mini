@@ -27,9 +27,9 @@ fn canonical_descriptor_is_role_independent() {
     assert_eq!(
         memory64::profile_digest(),
         [
-            0x6d, 0x80, 0x21, 0x81, 0x94, 0x83, 0x4c, 0xeb, 0x01, 0x3a, 0x0b, 0x89, 0xbf, 0xe1,
-            0x61, 0xad, 0x79, 0xc3, 0x87, 0x7b, 0xb5, 0x7d, 0x7b, 0x43, 0x98, 0xef, 0xf0, 0x72,
-            0x22, 0xf9, 0xa2, 0x5b
+            0x57, 0xb6, 0x04, 0x63, 0x3a, 0x81, 0x3d, 0x52, 0x0c, 0x9d, 0x0b, 0x63, 0x09, 0x2f,
+            0xcd, 0xa7, 0xa8, 0x8d, 0x0e, 0x25, 0xff, 0x7c, 0x1a, 0x2e, 0x87, 0x75, 0xbd, 0x9f,
+            0x8b, 0x36, 0x25, 0x27
         ]
     );
     let engine = honest_wasmtime_profile::Engine::new(&memory64::canonical_config()).unwrap();
@@ -111,6 +111,9 @@ fn every_compatibility_field_mutation_is_rejected() {
 
     mutate_bool!(nan_canonicalization);
     mutate_bool!(parallel_compilation);
+    mutate_bool!(heap_access_spectre_mitigation);
+    mutate_bool!(table_access_spectre_mitigation);
+    mutate_bool!(loop_invariant_code_motion);
     mutate_string!(fuel_schedule_id);
 
     let mut changed = canonical;
@@ -213,7 +216,16 @@ fn canonical_factory_matches_every_exposed_compatibility_getter() {
         descriptor.parallel_compilation
     );
     assert_eq!(engine.get_cranelift_flags_enabled().count(), 0);
-    assert_eq!(engine.get_cranelift_flags_set().count(), 0);
+    let mut flags: Vec<(&str, &str)> = engine.get_cranelift_flags_set().collect();
+    flags.sort_unstable();
+    assert_eq!(
+        flags,
+        [
+            ("enable_heap_access_spectre_mitigation", "true"),
+            ("enable_licm", "false"),
+            ("enable_table_access_spectre_mitigation", "true"),
+        ]
+    );
 }
 
 #[test]
