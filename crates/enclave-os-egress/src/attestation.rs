@@ -93,6 +93,10 @@ pub struct VerifyResponse {
     #[serde(default, rename = "teeType")]
     pub tee_type: String,
 
+    /// SHA-256 of the exact submitted quote, encoded as lowercase hex.
+    #[serde(rename = "quoteSha256")]
+    pub quote_sha256: String,
+
     /// Hex-encoded MRENCLAVE (SGX) extracted by the server.
     #[serde(default)]
     pub mrenclave: String,
@@ -117,6 +121,22 @@ pub struct VerifyResponse {
 //  Public API
 // ---------------------------------------------------------------------------
 
+impl VerifyResponse {
+    fn accepts(&self, identity: &enclave_os_common::quote::QuoteIdentity, digest: &str) -> bool {
+        use enclave_os_common::quote::TeeType;
+        self.success
+            && self.quote_sha256 == digest
+            && match identity.tee {
+                TeeType::Sgx => {
+                    self.tee_type == "SGX"
+                        && self.mrenclave == identity.measurement
+                        && identity.mrsigner.as_ref() == Some(&self.mrsigner)
+                }
+                TeeType::Tdx => self.tee_type == "TDX",
+            }
+    }
+}
+
 /// Require a reported Intel platform TCB status under the explicit current
 /// policy. The secure floor always passes; other statuses must be listed.
 /// Missing status and Revoked are never accepted.
@@ -132,7 +152,7 @@ pub fn tcb_status_acceptable(status: &str, acceptable: &[String]) -> bool {
 /// Verify a raw attestation quote against one or more attestation servers.
 ///
 /// The quote is base64-encoded and POSTed as JSON to each server URL.
-/// **All** servers must return `success: true` for verification to pass.
+/// Every server must affirm the exact submitted quote and its TEE identity.
 ///
 /// The attestation server is TEE-agnostic — it auto-detects the quote
 /// format (SGX, TDX, SEV-SNP, etc.) and performs the appropriate
@@ -205,6 +225,10 @@ pub fn verify_quote_statuses(
             .to_string()
     })?;
 
+    let identity = enclave_os_common::quote::parse_quote(evidence)?;
+    let digest = ring::digest::digest(&ring::digest::SHA256, evidence);
+    let quote_sha256 = enclave_os_common::quote::hex_encode(digest.as_ref());
+
     // Base64-encode the raw quote for the JSON request body.
     let quote_b64 = STANDARD.encode(evidence);
     let body = format!(r#"{{"quote":"{}"}}"#, quote_b64);
@@ -247,7 +271,7 @@ pub fn verify_quote_statuses(
             )
         })?;
 
-        if !result.success {
+        if resp.status != 200 || !result.accepts(&identity, &quote_sha256) {
             return Err(format!(
                 "attestation verification failed at {}: {} — {}",
                 server_url, result.status, result.error
@@ -261,11 +285,37 @@ pub fn verify_quote_statuses(
 
 #[cfg(all(test, feature = "sgx-sim-attestation"))]
 mod simulation_tests {
-    use super::verify_quote;
+    use super::{verify_quote, VerifyResponse};
     use enclave_os_common::quote::SGX_SIM_REPORT_PREFIX;
 
     #[test]
     fn typed_simulation_evidence_stays_local() {
+        use enclave_os_common::quote::{parse_quote, SGX_QUOTE_MIN_SIZE};
+        let mut quote = vec![0; SGX_QUOTE_MIN_SIZE];
+        quote[0] = 3;
+        let identity = parse_quote(&quote).unwrap();
+        let digest = "11".repeat(32);
+        let answer = serde_json::json!({
+            "success": true, "teeType": "SGX", "quoteSha256": digest,
+            "mrenclave": identity.measurement, "mrsigner": identity.mrsigner,
+            "tcbStatus": "UpToDate"
+        });
+        let accepts = |value| {
+            serde_json::from_value::<VerifyResponse>(value)
+                .is_ok_and(|reply| reply.accepts(&identity, &digest))
+        };
+        assert!(accepts(answer.clone()));
+        let mut refused = answer.clone();
+        refused["success"] = serde_json::json!(false);
+        assert!(!accepts(refused));
+        for field in ["quoteSha256", "teeType", "mrenclave", "mrsigner", "success"] {
+            let mut changed = answer.clone();
+            changed[field] = serde_json::json!("22".repeat(32));
+            assert!(!accepts(changed.clone()));
+            changed.as_object_mut().unwrap().remove(field);
+            assert!(!accepts(changed));
+        }
+
         let mut evidence = SGX_SIM_REPORT_PREFIX.to_vec();
         evidence.extend_from_slice(&[7; 32]);
         evidence.extend_from_slice(&[9; 64]);

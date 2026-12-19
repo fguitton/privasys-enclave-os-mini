@@ -2097,14 +2097,14 @@ fn handle_set_attestation_servers(
     http_req: &enclave_os_common::protocol::HttpRequest,
     _base_ctx: &enclave_os_common::modules::RequestContext,
 ) -> HttpHandleResult {
-    // Require Manager role when OIDC is configured.
-    if let Some(ref oidc_config) = crate::oidc_config() {
-        let _ = oidc_config;
-        match verify_auth_header(http_req) {
-            Ok(Some(claims)) if claims.has_manager() => {}
-            Err(error) => return error,
-            _ => return HttpHandleResult::err(403, "manager role required"),
-        }
+    // An unconfigured identity provider cannot grant administrative authority.
+    if crate::oidc_config().is_none() {
+        return HttpHandleResult::err(403, "manager authentication unavailable");
+    }
+    match verify_auth_header(http_req) {
+        Ok(Some(claims)) if claims.has_manager() => {}
+        Err(error) => return error,
+        _ => return HttpHandleResult::err(403, "manager role required"),
     }
 
     let Some(pool) = crate::local_allocation_pool() else {
