@@ -60,7 +60,7 @@ pub fn new_store<T: 'static>(engine: &wasmtime::Engine, data: T) -> wasmtime::St
 pub const PROFILE_ID: &str = "honest-s2-x86_64-sgx-memory64-v2";
 /// Pinned Wasmtime source used by both complementary build roles: the
 /// memory64 fork revision that `patches/wasm64/sources.json` pins.
-pub const WASMTIME_COMMIT: &str = "8394beddfe533f17f836c04a52aefc4b188f009e";
+pub const WASMTIME_COMMIT: &str = "e948bf9e169841093b731dd9343177ea9dcbade4";
 /// Explicit AOT target. Supplying it disables host-native feature inference.
 pub const TARGET_TRIPLE: &str = "x86_64-unknown-linux-gnu";
 /// Conservative x86-64 baseline: architectural SSE2 only, no inferred extras.
@@ -489,9 +489,9 @@ mod tests {
         assert_eq!(
             profile_digest(),
             [
-                0x3f, 0xf0, 0x0e, 0xb9, 0xe8, 0x4c, 0x2d, 0x02, 0x8b, 0xf0, 0x5b, 0xc1, 0x27, 0x80,
-                0xb3, 0xb1, 0x9a, 0xf7, 0xc9, 0x22, 0xce, 0xaf, 0x92, 0xf3, 0x8e, 0x4e, 0x6c, 0x66,
-                0xfa, 0x9d, 0x07, 0xf6
+                0x81, 0x0f, 0xb1, 0xea, 0xae, 0x7b, 0x8e, 0x27, 0xe6, 0x3d, 0x70, 0x9e, 0x5b, 0xca,
+                0xca, 0x29, 0xe7, 0xc9, 0xd3, 0xdc, 0xd5, 0x6b, 0x36, 0xdc, 0x22, 0xaa, 0x72, 0x11,
+                0x8c, 0x21, 0xdf, 0xdc
             ]
         );
     }

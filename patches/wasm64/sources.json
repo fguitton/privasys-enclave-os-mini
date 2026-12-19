@@ -2,15 +2,15 @@
   {
     "name": "wasmtime",
     "url": "https://github.com/fguitton/honest-wasmtime",
-    "revision": "8394beddfe533f17f836c04a52aefc4b188f009e",
-    "files_sha256": "2d137499fb40e292a67dbed342fc2abf267e76592d224a4f361238e76f450578"
+    "revision": "e948bf9e169841093b731dd9343177ea9dcbade4",
+    "files_sha256": "92c5ae72b2d5e683054b5ee7ee4280d2420099109a205b5d0a588508c2e74d14"
   },
   {
     "name": "wasm-tools",
     "url": "https://github.com/bytecodealliance/wasm-tools",
     "revision": "d66d4364c441d8b0122628509be52bd53c352a6e",
-    "patch_sha256": "f0228265b629785ffb9276cb8c1f2e40b7b2f6d605e513713daca598c0e80295",
-    "files_sha256": "def4c9700a43edf0b12e8da3eb63687a6042b7426526d34f39d5ee6d4e0ea5a1"
+    "patch_sha256": "652c5d0065097633f9373630a7d7ec3248a6f9ff0fd27251f2108189a16d3449",
+    "files_sha256": "21846b1e685e80b963daf1442938000009aafbee8ca79133583029afd9fa9cfb"
   },
   {
     "name": "wit-bindgen",
