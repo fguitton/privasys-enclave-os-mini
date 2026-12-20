@@ -57,13 +57,13 @@ cat build/mrenclave.txt
 
 | Component | Version | How |
 |-----------|---------|-----|
-| Base image | `ubuntu:24.04` | Docker image digest in Dockerfile |
+| Base image | `ubuntu:26.04` | Dockerfile base tag |
 | Rust | `nightly-2026-06-21` | `rust-toolchain.toml` + Dockerfile |
 | rust-src | bundled with toolchain | `rust-toolchain.toml` |
-| GCC | 13.3.0 | Ubuntu 24.04 default |
-| Binutils/ld | 2.42 | Ubuntu 24.04 default |
-| cmake | 3.28.x | Ubuntu 24.04 default |
-| Intel SGX SDK | 2.30.101.1 | Pinned in Dockerfile (SHA-256) |
+| GCC | 13.x | Ubuntu 26.04 gcc-13 and g++-13 packages |
+| Binutils/ld | Distribution package | Ubuntu 26.04 |
+| cmake | Distribution package | Ubuntu 26.04 |
+| Intel SGX SDK | 2.31.100.1 | Pinned in Dockerfile (SHA-256) |
 | Teaclave SGX SDK | privasys-v0.4.0 | Pinned in `Cargo.lock` |
 | All Cargo deps | exact versions | `Cargo.lock` (committed) |
 

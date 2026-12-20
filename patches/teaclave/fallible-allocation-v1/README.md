@@ -30,7 +30,7 @@ signed SIM or the original trusted runtime owning checks. The manifest's
 remaining items must close before enforcement or final allocator qualification.
 
 Reproduce source acquisition with the tracked helper. The reviewed source is
-the pinned revision with the SDK 2.30 crypto, libunwind compatibility,
+the pinned revision with the SDK 2.31 crypto, libunwind compatibility,
 reproducible-sysroot and Autotools patches applied, extracted with its Git
 file modes:
 

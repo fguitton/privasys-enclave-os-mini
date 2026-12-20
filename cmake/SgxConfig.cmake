@@ -26,15 +26,17 @@ endif()
 
 # Honest's Teaclave compatibility layer uses the SDK-owned trusted crypto ABI.
 # Require the package selected by that reviewed layer before any target builds.
-set(SGX_CRYPTO_BACKEND "intel-sdk-2.30")
+# USE_OPT_LIBS=0 in the Cargo environment selects Teaclave source libc.
+# Intel supplies the prebuilt CPL archive. Its SDK build does not run here.
+set(SGX_CRYPTO_BACKEND "intel-sdk-2.31")
 if(BUILD_ENCLAVE)
     set(_SDK_PACKAGE "${SGX_SDK_PATH}/pkgconfig/libsgx_urts.pc")
     if(NOT EXISTS "${_SDK_PACKAGE}")
         message(FATAL_ERROR "Intel SGX SDK package identity is unavailable")
     endif()
     file(STRINGS "${_SDK_PACKAGE}" _SDK_VERSIONS REGEX "^Version:")
-    if(NOT _SDK_VERSIONS STREQUAL "Version: 2.30.101.1")
-        message(FATAL_ERROR "The trusted crypto backend requires Intel SDK 2.30.101.1")
+    if(NOT _SDK_VERSIONS STREQUAL "Version: 2.31.100.1")
+        message(FATAL_ERROR "The trusted crypto backend requires Intel SDK 2.31.100.1")
     endif()
 endif()
 

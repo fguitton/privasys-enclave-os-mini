@@ -111,7 +111,7 @@ endif()
 list(GET TEACLAVE_CANDIDATES 0 TEACLAVE_CHECKOUT)
 set(TEACLAVE_IDENTITY_CHECKOUT "${TEACLAVE_CHECKOUT}")
 
-function(require_sdk230_teaclave SOURCE_ROOT)
+function(require_patched_teaclave SOURCE_ROOT)
     set(_FILES
         "sgx_build_helper/download_prebuilt/build.rs"
         "sgx_crypto/sgx_crypto_sys/build.rs"
@@ -119,27 +119,27 @@ function(require_sdk230_teaclave SOURCE_ROOT)
         "sgx_trts/src/inst/sim/inst.rs"
         "sgx_trts/src/inst/sim/mod.rs")
     set(_HASHES
-        "fe79813e38a2bb27c7bd2452667e6023db62873f7136674236385d2b357c608b"
-        "c4c6eadaecffdd93d5ee94c8b2455c3aa99cb69f0f165caad8ebdb224462d130"
-        "90a1992e8836591dc2a01ccaa5d21009dc64c747b364882c3c8e4ea1ed6304af"
+        "46fc7a6d874f11205c68cacff55bec071a1030af2c9c901615eab83855670549"
+        "e9e1831e067f0629d8c7a3102b0ddae6b5da9664ed47f77ed5910353327c6eea"
+        "7504cd229e64ab084aef3b955db955bf1d9cccb7f92fa4b0c01aba46eeccc8c1"
         "281acb91eb42a2f22999145d2fd854da8a082fe73abce81a6ab52728b607b4ec"
         "083bae3dcbef18492cd2cc41fefda91662181b4b319a36c9ed96599b94711fc9")
     foreach(_INDEX RANGE 0 4)
         list(GET _FILES ${_INDEX} _FILE)
         list(GET _HASHES ${_INDEX} _EXPECTED)
         if(NOT EXISTS "${SOURCE_ROOT}/${_FILE}" OR IS_SYMLINK "${SOURCE_ROOT}/${_FILE}")
-            message(FATAL_ERROR "Teaclave SDK 2.30 compatibility source is unavailable: ${_FILE}")
+            message(FATAL_ERROR "Teaclave SDK 2.31 compatibility source is unavailable: ${_FILE}")
         endif()
         file(SHA256 "${SOURCE_ROOT}/${_FILE}" _ACTUAL)
         if(NOT _ACTUAL STREQUAL _EXPECTED)
-            message(FATAL_ERROR "Prepare the reviewed Teaclave SDK 2.30 patch in the build-owned Cargo source: ${_FILE}")
+            message(FATAL_ERROR "Prepare the reviewed Teaclave SDK 2.31 patch in the build-owned Cargo source: ${_FILE}")
         endif()
     endforeach()
 endfunction()
 
 # Cargo and the separately built sysroot must consume the same reviewed port.
 if(BUILD_ENCLAVE)
-    require_sdk230_teaclave("${TEACLAVE_CHECKOUT}")
+    require_patched_teaclave("${TEACLAVE_CHECKOUT}")
 endif()
 
 # The enclave compiles against the fallible-allocation SDK source profile, a
@@ -159,7 +159,7 @@ if(BUILD_ENCLAVE)
         message(FATAL_ERROR "Fallible SDK source is not owned by this build")
     endif()
     set(TEACLAVE_CHECKOUT "${_fallible_source_real}")
-    require_sdk230_teaclave("${TEACLAVE_CHECKOUT}")
+    require_patched_teaclave("${TEACLAVE_CHECKOUT}")
 endif()
 
 message(STATUS "Teaclave SDK: ${TEACLAVE_CHECKOUT}")
