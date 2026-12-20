@@ -2,8 +2,8 @@
   {
     "name": "wasmtime",
     "url": "https://github.com/fguitton/honest-wasmtime",
-    "revision": "826fd09799f046c00a3442b1df4082c3d24e6bba",
-    "files_sha256": "22a5b95628535aa2da4e2101bdd64338e2f5c209d2655a890b85b9afd08762d6"
+    "revision": "e7f85850c43586e7d4a50a186514782e2abc5b38",
+    "files_sha256": "8dcbdf1cec77a2c8b2d30e99e748f14d45d81aea1877742a6c80d906ffaf7e3d"
   },
   {
     "name": "wasm-tools",
