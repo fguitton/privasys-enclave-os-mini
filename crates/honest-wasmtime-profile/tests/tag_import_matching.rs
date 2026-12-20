@@ -5,29 +5,43 @@
 //! the identical type. A subtype or supertype would let a guest mis-type an
 //! exception payload and corrupt the GC heap. Each `.wasm` fixture is the
 //! adjacent `.wat` encoded by the pinned wasm-tools `wat` crate.
-#![cfg(feature = "aot")]
+#![cfg(any(feature = "aot", feature = "runtime-sgx"))]
 
-use honest_wasmtime_profile::{canonical_config, Engine};
+use honest_wasmtime_profile::canonical_config;
 
-/// Validate and compile exactly as the AOT tools do, without loading.
-fn compile(bytes: &[u8]) -> honest_wasmtime_profile::Result<Vec<u8>> {
-    let engine = Engine::new(&canonical_config()).expect("canonical engine");
-    engine.precompile_component(bytes)
+/// Exercise the AOT tools' full validation and compilation path.
+#[cfg(feature = "aot")]
+fn validate(bytes: &[u8]) -> Result<(), String> {
+    let engine = honest_wasmtime_profile::Engine::new(&canonical_config()).expect("canonical engine");
+    engine
+        .precompile_component(bytes)
+        .map(|_| ())
+        .map_err(|error| format!("{error:?}"))
+}
+
+/// The runtime has no compiler. Check the same fixtures with its own parser and feature set.
+#[cfg(feature = "runtime-sgx")]
+fn validate(bytes: &[u8]) -> Result<(), String> {
+    let features = canonical_config().get_wasm_features();
+    wasmtime::wasmparser::Validator::new_with_features(features)
+        .validate_all(bytes)
+        .map(|_| ())
+        .map_err(|error| format!("{error:?}"))
 }
 
 fn assert_type_mismatch(bytes: &[u8]) {
-    let Err(error) = compile(bytes) else {
+    let Err(error) = validate(bytes) else {
         panic!("a non-identical tag import must be invalid");
     };
     assert!(
-        format!("{error:?}").contains("type mismatch"),
+        error.contains("type mismatch"),
         "unexpected refusal: {error:?}"
     );
 }
 
 #[test]
 fn identical_tag_import_is_accepted() {
-    compile(include_bytes!("fixtures/tag-import-identical.wasm")).expect("identical tag type");
+    validate(include_bytes!("fixtures/tag-import-identical.wasm")).expect("identical tag type");
 }
 
 #[test]

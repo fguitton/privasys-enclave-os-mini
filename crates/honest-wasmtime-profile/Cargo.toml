@@ -30,6 +30,10 @@ wasmtime = { path = "../../third_party/wasm64/wasmtime/crates/wasmtime", default
 [target.'cfg(target_vendor = "teaclave")'.dependencies]
 enclave-os-common = { path = "../../common" }
 
+[dev-dependencies]
+# Exercise the engine's exact parser without adding a compiler to the runtime role.
+wasmtime = { path = "../../third_party/wasm64/wasmtime/crates/wasmtime", default-features = false, features = ["reexport-wasmparser"] }
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_vendor, values("teaclave"))'] }
 
