@@ -17,6 +17,8 @@ name = "enclave_os_egress"
 fallible-allocation-v1 = ["enclave-os-common/fallible-allocation-v1"]
 # Untrusted elapsed observations only; disabled in product builds.
 diagnostic-transfer-profile = []
+# Application-byte timing in the shared RA-TLS session owner.
+request-costs = []
 # Mock mode — accepts MOCK_QUOTE: prefixed quotes without verification.
 # Only enable for development/testing on platforms without SGX hardware.
 mock = []

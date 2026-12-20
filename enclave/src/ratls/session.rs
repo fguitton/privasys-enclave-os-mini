@@ -4,8 +4,8 @@
 //! RA-TLS session management — pure bytes-in / bytes-out interface.
 //!
 //! The session receives raw TCP bytes from the data channel (via the
-//! enclave event loop) and emits raw TCP bytes to send back. No OCALLs
-//! are performed — all network I/O is handled by the host TCP proxy.
+//! enclave event loop) and emits raw TCP bytes to send back. The host proxy
+//! owns network I/O. Opt-in diagnostics sample a host clock and publish logs.
 //!
 //! This design:
 //! - Eliminates per-byte OCALL round-trips (huge perf win)
@@ -83,6 +83,9 @@ mod http_request;
 #[cfg(any(test, target_env = "sgx", target_vendor = "teaclave"))]
 #[path = "leaf_key.rs"]
 pub(crate) mod leaf_key;
+#[cfg(any(test, feature = "request-costs"))]
+#[path = "request_timing.rs"]
+pub(crate) mod request_timing;
 #[path = "retained_evidence.rs"]
 pub(crate) mod retained_evidence;
 
@@ -147,6 +150,8 @@ impl StreamOwner {
 /// All methods that produce network output return the raw TLS bytes that
 /// must be sent to the peer (via the data channel → TCP proxy).
 pub struct RaTlsSession {
+    #[cfg(any(test, feature = "request-costs"))]
+    timing: Option<request_timing::Session>,
     /// TLS connection state (rustls ServerConnection).
     tls_conn: retained_tls_config::RetainedConnection,
     /// Accumulation buffer for incomplete application-level frames.
@@ -292,6 +297,10 @@ impl RaTlsSession {
         configuration: ConfigurationLease,
     ) -> Self {
         Self {
+            #[cfg(any(test, feature = "request-costs"))]
+            timing: attested_endpoint
+                .is_some()
+                .then(request_timing::Session::default),
             tls_conn,
             read_buf: Vec::new(),
             read_allocation: None,
@@ -416,6 +425,10 @@ impl RaTlsSession {
         let pool = None;
         match PaidHttpRequest::parse(&self.read_buf[self.read_offset..], pool.as_ref())? {
             Some((request, consumed)) => {
+                #[cfg(any(test, feature = "request-costs"))]
+                if let Some(timing) = &mut self.timing {
+                    timing.framed(&request, consumed, !request.body.is_empty());
+                }
                 self.read_offset += consumed;
                 Ok(Some(request))
             }
@@ -496,6 +509,18 @@ impl RaTlsSession {
         let pool = crate::local_allocation_pool().ok_or("SDK heap unavailable")?;
         self.admit_stream_allocation(&pool)
     }
+    #[cfg(any(test, feature = "request-costs"))]
+    pub(crate) fn observe_stream_head(
+        &mut self,
+        request: &protocol::HttpRequest,
+        head: usize,
+        body: usize,
+    ) {
+        if let (Some(timing), Some(total)) = (&mut self.timing, head.checked_add(body)) {
+            timing.framed(request, total, body != 0);
+        }
+    }
+
     pub(crate) fn consume_stream_head(&mut self, bytes: usize) -> Result<(), &'static str> {
         #[cfg(any(target_env = "sgx", target_vendor = "teaclave"))]
         self.reserve_stream_allocation()?;
@@ -657,9 +682,17 @@ impl RaTlsSession {
             )
         })?;
         let mut output = TlsOutput::default();
+        #[cfg(any(test, feature = "request-costs"))]
+        if let Some(timing) = &mut self.timing {
+            timing.respond(status);
+        }
         self.write_plaintext_chunked(&head, &mut output)?;
         self.write_plaintext_chunked(body, &mut output)?;
         output.append(&self.collect_tls_output()?)?;
+        #[cfg(any(test, feature = "request-costs"))]
+        if let Some(timing) = &mut self.timing {
+            timing.complete();
+        }
         Ok(output)
     }
 
@@ -790,6 +823,10 @@ impl RaTlsSession {
         if let Some(credit) = &allocation {
             credit.activate_release_notification();
         }
+        #[cfg(any(test, feature = "request-costs"))]
+        if let Some(timing) = &mut self.timing {
+            timing.respond(status);
+        }
         self.response = Some(PendingResponse {
             #[cfg(feature = "diagnostic-transfer-profile")]
             cost: (body.len() >= 1024 * 1024).then(|| ResponseCost {
@@ -849,6 +886,10 @@ impl RaTlsSession {
             cost.tls_bytes += output.len();
         }
         if response.offset == response.body.len() {
+            #[cfg(any(test, feature = "request-costs"))]
+            if let Some(timing) = &mut self.timing {
+                timing.complete();
+            }
             self.response_configuration = None;
             #[cfg(feature = "diagnostic-transfer-profile")]
             if let Some(cost) = response.cost {
@@ -956,6 +997,18 @@ impl RaTlsSession {
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
+                    #[cfg(any(test, feature = "request-costs"))]
+                    if self.timing.is_some() {
+                        let at = request_timing::now();
+                        let binding = if self.timing.as_ref().is_some_and(|t| t.needs_binding()) {
+                            self.channel_binder_bytes()
+                        } else {
+                            None
+                        };
+                        if let Some(timing) = &mut self.timing {
+                            timing.received(n, at, binding);
+                        }
+                    }
                     if let Some(chunks) = self.stream_chunks.as_mut() {
                         let unread: usize = chunks.iter().map(|(v, o)| v.len() - o).sum();
                         if unread.saturating_add(n)
@@ -1072,6 +1125,10 @@ impl RaTlsSession {
                 }
                 output.append(&flushed)?;
             } else {
+                #[cfg(any(test, feature = "request-costs"))]
+                if let Some(timing) = &mut self.timing {
+                    timing.written(n, request_timing::now());
+                }
                 offset += n;
             }
         }
