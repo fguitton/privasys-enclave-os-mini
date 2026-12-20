@@ -1,30 +1,23 @@
-# Shared memory64 component profile
+# Memory64 execution profile
 
-The canonical profile is `honest-s2-x86_64-sgx-memory64-v2`, schema 3. It pins
-the Wasmtime fork at its v49.0.1 backports, whose fuel fixes the fuel schedule
-`wasmtime-47-default-fuel-v2` names. Both complementary Cargo roles use
-identical descriptor bytes. Memory64 canonical pointers/layouts, the patched
-source manifest, movable memory and a 1-TiB per-memory ceiling are authenticated.
-The initial reservation remains 4 MiB, with 1 MiB growth headroom. Fuel, epochs,
-explicit bounds checks, no CoW and the conservative native target remain enabled.
+The [profile crate](../crates/honest-wasmtime-profile/src/lib.rs) owns
+`honest-s2-x86_64-sgx-memory64-v3`. Schema 4 binds the source revision,
+features, compiler settings, builder and fuel schedule to the descriptor.
+Both roles must produce the same descriptor bytes. Require the exact
+[acquisition manifest](../patches/wasm64/sources.json) and rebuild all AOT
+artifacts when any of those inputs change.
 
-Wasmtime's core memory64 support is insufficient for WIT components. The
-synchronous canonical ABI change is the `memory64` branch of
-`fguitton/honest-wasmtime`, on the pinned Teaclave SGX port: 64-bit pointers
-and lengths, then native field offsets advanced in `usize` so absolute
-addresses above 4 GiB neither abort the host nor misplace dynamic record and
-tuple fields. The reviewed patches in `patches/wasm64` cover component
-encoding/validation and Rust guest binding generation.
+`wasmtime-52-rc1-default-fuel-v3` identifies this candidate's schedule.
+Dynamic memory growth charges one unit per page on success. The variable
+charge and checkpoint follow successful growth, so a fuel trap may leave
+memory larger. Failed growth skips the deferred charge. Constant-size bulk
+operations have separate lowering rules. Discard a trapped execution's state
+before retrying and compare both results and committed fuel.
 
-These trees are path dependencies, outside Cargo's lockfile checksums.
-`sources.json` pins the fork revision, the exact upstream commits and patch
-digests, and the digest of every file each materialized tree holds.
-`scripts/acquire-wasm64.py` reconstructs the sources; `--verify-only` checks the
-file digests offline, so an edit hidden from git by index flags, filters,
-replace references or excludes is refused. Configuring Mini with CMake and the
-guest builder both require it.
-Host workspace manifests select these patches. Guest-only manifests deliberately
-do not inherit unused host patches, which would destabilize locked builds.
+Use synchronous execution, explicit traps, both native Spectre guards,
+canonical NaNs, fuel and epochs. Disable loop-invariant code motion, SIMD,
+threads and host concurrency. Treat epoch cancellation as an external
+event when comparing replays. Never reuse an older schedule's evidence.
 
 The Wasmtime fork's closed feature rejects every memory32/shared memory in a
 component and rejects unsupported async/GC canonical options. Its serialization
@@ -37,18 +30,6 @@ This branch checks alignment arithmetic, corrects the remap C ABI to three
 arguments, refuses code-pool fallback to non-executable heap memory, and fails
 execution protection requests for such heap pages. A large linear memory is not
 cheap virtual memory here, and growth past the reservation copies the whole
-memory, uncharged by fuel. Account for the enclave heap, simultaneous stores,
+memory. Fuel does not measure relocation cost. Account for the enclave heap, simultaneous stores,
 code-pool capacity, SQL buffers and temporary old/new allocations during growth.
 The existing small SIM heaps do not prove the intended hardware memory budget.
-
-The core probe namespace `memory64_proposal` supplies a bounded explicit-file
-harness in the matching EHDS branch. Its eight tests cover core admission,
-AOT-only execution, budgets, high pointers, fuel, epochs and, typed and dynamic,
-a string, a tuple return, spilled parameters and a host import result above
-4 GiB. The real admission component tests records, lists, variants
-and realloc. Existing shared-profile test identities are retained and extended:
-six native AOT tests and five native runtime-role tests. SGX target compilation
-and native tests are distinct from SGX simulation and physical qualification.
-
-wasm-tools and wit-bindgen have no writable fork yet, so they stay reviewed
-patches on immutable upstream revisions.

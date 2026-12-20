@@ -2,7 +2,7 @@
 """Materialize pinned upstream sources plus reviewed memory64 patches.
 
 A source with a patch digest is an upstream revision plus that reviewed patch;
-one without is a fork revision that already carries the change. Every source
+one without uses the exact upstream or fork revision. Every source
 pins the digest of its materialized files, which is what builds rely on: git's
 own view of a checkout can be changed locally by index flags, filters, replace
 references or excludes, so it is checked only for clearer errors. Acquisition
@@ -86,7 +86,7 @@ def main():
         digest = source.get('patch_sha256')
         if digest is None:
             if patch.exists():
-                raise ValueError(f'{name}: a fork revision takes no patch')
+                raise ValueError(f'{name}: an unpatched revision takes no patch')
             expected = b''
         else:
             # Read once: the same bytes are checked, applied and compared.
@@ -122,7 +122,7 @@ def main():
         if materialized != source['files_sha256']:
             raise ValueError(f'{name}: materialized files differ from the pinned digest')
         form = 'exported' if exported else 'checkout'
-        print(f'WASM64-SOURCE PASS {name} {source["revision"]} {digest or "fork"} {materialized} {form}')
+        print(f'WASM64-SOURCE PASS {name} {source["revision"]} {digest or "unpatched"} {materialized} {form}')
 
 
 if __name__ == '__main__':
