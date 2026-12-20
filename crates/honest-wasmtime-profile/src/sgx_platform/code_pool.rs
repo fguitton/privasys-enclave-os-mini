@@ -1,8 +1,10 @@
 // Copyright (c) Privasys. All rights reserved.
 // Licensed under the GNU Affero General Public License v3.0. See LICENSE file for details.
 
-/// Total capacity of code mappings concurrently held in the enclave.
-pub(super) const CODE_POOL_SIZE: usize = 17 * 1024 * 1024;
+/// The signed recording roster holds eleven distinct AOT images concurrently.
+/// At 4,776 individually rounded pages, this is the first whole MiB that fits.
+/// The consuming preparation checks actual lengths against this fixed capacity.
+pub(super) const CODE_POOL_SIZE: usize = 19 * 1024 * 1024;
 pub(super) const PAGE_BYTES: usize = 4096;
 pub(super) const CODE_POOL_PAGES: usize = CODE_POOL_SIZE / PAGE_BYTES;
 const _: () = assert!(CODE_POOL_SIZE % PAGE_BYTES == 0 && CODE_POOL_PAGES <= u16::MAX as usize);
