@@ -139,8 +139,8 @@ solely on local measurement matching.
 
 ## Verification Workflow (Remote Verifier)
 
-A remote client connecting to the enclave sees the RA-TLS certificate
-containing:
+A remote client receives the RA-TLS leaf during TLS and obtains detached
+evidence in the subsequent exchange. It verifies three inputs.
 
 1. The SGX/TDX attestation quote (proves hardware identity)
 2. `CONFIG_MERKLE_ROOT_OID` (`1.3.6.1.4.1.65230.1.1`) — the root hash
@@ -149,7 +149,8 @@ containing:
 To verify:
 
 ```text
-1. Extract the attestation quote → verify via attestation server
+1. Verify the detached quote binding locally, then send the exact peer leaf DER,
+   quote and binding to every attestation server for appraisal.
 2. Extract OID 1.3.6.1.4.1.65230.1.1 → compare against known-good root
    (OR)
    Extract individual OIDs (2.1, 2.5, 2.7, …) → compare specific values
@@ -213,9 +214,8 @@ finalize_and_run(&config, &sealed_cfg);
 ### Reading attestation servers at runtime (e.g. vault module)
 
 ```rust
-let servers = enclave_os_egress::attestation_servers()
-    .expect("EgressModule not initialised");
-enclave_os_egress::attestation::verify_quote(&raw_quote, servers)?;
+let servers = enclave_os_common::attestation_servers::server_urls();
+enclave_os_egress::attestation::verify_quote(&peer_der, &peer_evidence, &servers, Some(&pool))?;
 ```
 
 ### Building an `RaTlsPolicy` with attestation servers

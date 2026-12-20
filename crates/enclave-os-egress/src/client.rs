@@ -390,8 +390,10 @@ pub struct RaTlsPolicy {
 pub struct SgxPeerCertificateEvidence {
     /// SHA-256 of the exact DER leaf certificate.
     pub certificate_digest: [u8; 32],
-    /// SHA-256 of the exact SGX quote extension bytes.
+    /// SHA-256 of the exact detached SGX quote bytes.
     pub quote_digest: [u8; 32],
+    /// Verified challenge context and role-specific TLS exporter, in wire order.
+    pub binding: [u8; 64],
     /// MRENCLAVE extracted from the structurally valid SGX quote.
     pub mr_enclave: [u8; 32],
     /// Exact quote bytes to submit through the separately incremental
@@ -438,6 +440,9 @@ pub fn locally_verify_sgx_peer_certificate(
     Ok(SgxPeerCertificateEvidence {
         certificate_digest: sha256_array(der),
         quote_digest: sha256_array(&evidence.quote),
+        binding: crate::attest::evidence_binding(evidence)?
+            .try_into()
+            .map_err(|_| "RA-TLS peer: invalid SGX challenge binding")?,
         mr_enclave: measurement.ok_or("RA-TLS peer: SGX measurement unavailable")?,
         quote: evidence.quote.clone(),
     })
@@ -993,12 +998,21 @@ fn verify_evidence_locally(
 }
 
 fn appraise_evidence(
+    tls: &rustls::ClientConnection,
     ev: &crate::attest::Evidence,
     policy: &RaTlsPolicy,
     pool: Option<&std::sync::Arc<enclave_os_common::allocation::AllocationPoolV1>>,
 ) -> Result<(), String> {
-    let verdicts =
-        crate::attestation::verify_quote_statuses(&ev.quote, &policy.attestation_servers, pool)?;
+    let leaf = tls
+        .peer_certificates()
+        .and_then(|certs| certs.first())
+        .ok_or("RA-TLS: peer leaf missing")?;
+    let verdicts = crate::attestation::verify_quote_statuses(
+        leaf.as_ref(),
+        ev,
+        &policy.attestation_servers,
+        pool,
+    )?;
     for v in &verdicts {
         if !crate::attestation::tcb_status_acceptable(
             &v.tcb_status,

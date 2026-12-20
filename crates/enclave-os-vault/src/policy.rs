@@ -226,7 +226,8 @@ pub(crate) fn tee_matches(
         return false;
     }
     let verdicts = match enclave_os_egress::attestation::verify_quote_statuses(
-        &evidence.evidence,
+        peer_der,
+        &pe.as_evidence(),
         &urls,
         pool,
     ) {

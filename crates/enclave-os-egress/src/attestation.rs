@@ -21,7 +21,11 @@
 //! **Request** — `POST` with `Content-Type: application/json`:
 //!
 //! ```json
-//! { "quote": "<base64-encoded raw attestation quote>" }
+//! {
+//!   "certificate": "<base64 peer leaf DER>",
+//!   "quote": "<base64 detached quote>",
+//!   "binding": "<base64 report-data preimage suffix>"
+//! }
 //! ```
 //!
 //! **Response** — `200 OK` with JSON body:
@@ -31,6 +35,7 @@
 //!   "success": true,
 //!   "status": "OK",
 //!   "teeType": "SGX",
+//!   "quoteSha256": "<lowercase SHA-256 of the raw quote>",
 //!   "mrenclave": "aabbccdd...",
 //!   "mrsigner": "11223344...",
 //!   "tcbStatus": "UpToDate"
@@ -63,6 +68,7 @@ use base64::Engine;
 
 use serde::Deserialize;
 
+use crate::attest::{evidence_binding, Evidence};
 use crate::client;
 use crate::root_store;
 
@@ -149,9 +155,22 @@ pub fn tcb_status_acceptable(status: &str, acceptable: &[String]) -> bool {
         || acceptable.iter().any(|candidate| candidate == status)
 }
 
-/// Verify a raw attestation quote against one or more attestation servers.
+fn appraisal_body(peer_der: &[u8], evidence: &Evidence) -> Result<String, String> {
+    if peer_der.is_empty() || evidence.quote.is_empty() {
+        return Err("attestation requires a peer leaf and detached quote".into());
+    }
+    let binding = evidence_binding(evidence)?;
+    Ok(format!(
+        r#"{{"certificate":"{}","quote":"{}","binding":"{}"}}"#,
+        STANDARD.encode(peer_der),
+        STANDARD.encode(&evidence.quote),
+        STANDARD.encode(binding),
+    ))
+}
+
+/// Appraise the peer leaf and detached evidence verified on this TLS connection.
 ///
-/// The quote is base64-encoded and POSTed as JSON to each server URL.
+/// Send the leaf DER, quote and report-data binding as standard Base64 JSON.
 /// Every server must affirm the exact submitted quote and its TEE identity.
 ///
 /// The attestation server is TEE-agnostic — it auto-detects the quote
@@ -163,7 +182,7 @@ pub fn tcb_status_acceptable(status: &str, acceptable: &[String]) -> bool {
 ///
 /// * `Ok(())` when:
 ///   - `attestation_servers` is empty (verification skipped), or
-///   - `evidence` starts with `MOCK_QUOTE:` (only with `mock` feature), or
+///   - `evidence.quote` starts with `MOCK_QUOTE:` (only with `mock` feature), or
 ///   - every server confirmed the quote.
 ///
 /// * `Err(String)` when:
@@ -178,14 +197,15 @@ pub fn tcb_status_acceptable(status: &str, acceptable: &[String]) -> bool {
 ///
 /// // Use the globally configured attestation servers
 /// let servers = enclave_os_common::attestation_servers::server_urls();
-/// attestation::verify_quote(&raw_quote_bytes, &servers, Some(&pool))?;
+/// attestation::verify_quote(&peer_der, &peer_evidence, &servers, Some(&pool))?;
 /// ```
 pub fn verify_quote(
-    evidence: &[u8],
+    peer_der: &[u8],
+    evidence: &Evidence,
     attestation_servers: &[String],
     pool: Option<&std::sync::Arc<enclave_os_common::allocation::AllocationPoolV1>>,
 ) -> Result<(), String> {
-    verify_quote_statuses(evidence, attestation_servers, pool).map(|_| ())
+    verify_quote_statuses(peer_der, evidence, attestation_servers, pool).map(|_| ())
 }
 
 /// Like [`verify_quote`], but returns each server's full [`VerifyResponse`]
@@ -194,14 +214,15 @@ pub fn verify_quote(
 /// set per attestation profile). Returns an empty vec when verification was
 /// skipped (no servers configured, or a mock quote in dev/test builds).
 pub fn verify_quote_statuses(
-    evidence: &[u8],
+    peer_der: &[u8],
+    evidence: &Evidence,
     attestation_servers: &[String],
-
     pool: Option<&std::sync::Arc<enclave_os_common::allocation::AllocationPoolV1>>,
 ) -> Result<Vec<VerifyResponse>, String> {
+    let quote = evidence.quote.as_slice();
     #[cfg(feature = "sgx-sim-attestation")]
-    if evidence.starts_with(enclave_os_common::quote::SGX_SIM_REPORT_PREFIX) {
-        enclave_os_common::quote::parse_sgx_sim_report(evidence)?;
+    if quote.starts_with(enclave_os_common::quote::SGX_SIM_REPORT_PREFIX) {
+        enclave_os_common::quote::parse_sgx_sim_report(quote)?;
         return if attestation_servers.is_empty() {
             Ok(Vec::new())
         } else {
@@ -215,7 +236,7 @@ pub fn verify_quote_statuses(
 
     // Mock quotes are used in dev/test — skip verification.
     #[cfg(feature = "mock")]
-    if evidence.starts_with(MOCK_PREFIX) {
+    if quote.starts_with(MOCK_PREFIX) {
         return Ok(Vec::new());
     }
 
@@ -225,13 +246,11 @@ pub fn verify_quote_statuses(
             .to_string()
     })?;
 
-    let identity = enclave_os_common::quote::parse_quote(evidence)?;
-    let digest = ring::digest::digest(&ring::digest::SHA256, evidence);
+    let identity = enclave_os_common::quote::parse_quote(quote)?;
+    let digest = ring::digest::digest(&ring::digest::SHA256, quote);
     let quote_sha256 = enclave_os_common::quote::hex_encode(digest.as_ref());
 
-    // Base64-encode the raw quote for the JSON request body.
-    let quote_b64 = STANDARD.encode(evidence);
-    let body = format!(r#"{{"quote":"{}"}}"#, quote_b64);
+    let body = appraisal_body(peer_der, evidence)?;
 
     let mut responses = Vec::with_capacity(attestation_servers.len());
     for server_url in attestation_servers {
@@ -266,15 +285,15 @@ pub fn verify_quote_statuses(
 
         let result: VerifyResponse = serde_json::from_slice(&resp.body).map_err(|e| {
             format!(
-                "invalid JSON response from attestation server {}: {}",
-                server_url, e
+                "invalid JSON response from attestation server {} (HTTP {}): {}",
+                server_url, resp.status, e
             )
         })?;
 
         if resp.status != 200 || !result.accepts(&identity, &quote_sha256) {
             return Err(format!(
-                "attestation verification failed at {}: {} — {}",
-                server_url, result.status, result.error
+                "attestation verification failed at {} (HTTP {}): {} — {}",
+                server_url, resp.status, result.status, result.error
             ));
         }
         responses.push(result);
@@ -285,7 +304,9 @@ pub fn verify_quote_statuses(
 
 #[cfg(all(test, feature = "sgx-sim-attestation"))]
 mod simulation_tests {
-    use super::{verify_quote, VerifyResponse};
+    use super::{appraisal_body, verify_quote, Evidence, VerifyResponse, STANDARD};
+    use crate::attest::AttestationMode;
+    use base64::Engine;
     use enclave_os_common::quote::SGX_SIM_REPORT_PREFIX;
 
     #[test]
@@ -316,14 +337,36 @@ mod simulation_tests {
             assert!(!accepts(changed));
         }
 
-        let mut evidence = SGX_SIM_REPORT_PREFIX.to_vec();
-        evidence.extend_from_slice(&[7; 32]);
-        evidence.extend_from_slice(&[9; 64]);
-        assert!(verify_quote(&evidence, &[], None,).is_ok());
-        assert!(
-            verify_quote(&evidence, &["https://appraiser.invalid".into()], None,)
-                .unwrap_err()
-                .contains("cannot be sent")
+        let leaf = [0xfb, 0xff];
+        let mut evidence = Evidence {
+            mode: AttestationMode::Challenge,
+            tee: "sgx".into(),
+            quote,
+            gpu_evidence: None,
+            quote_time: String::new(),
+            context: Some([7; 32]),
+            hctx: Some([9; 32]),
+        };
+        let body = appraisal_body(&leaf, &evidence).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({
+                "certificate": "+/8=",
+                "quote": STANDARD.encode(&evidence.quote),
+                "binding": STANDARD.encode([[7u8; 32], [9; 32]].concat()),
+            })
         );
+        assert!(appraisal_body(&[], &evidence).is_err());
+        evidence.hctx = None;
+        assert!(appraisal_body(&leaf, &evidence).is_err());
+        evidence.hctx = Some([9; 32]);
+        evidence.quote = SGX_SIM_REPORT_PREFIX.to_vec();
+        evidence.quote.extend_from_slice(&[7; 32]);
+        evidence.quote.extend_from_slice(&[9; 64]);
+        assert!(verify_quote(&leaf, &evidence, &[], None).is_ok());
+        let urls = ["https://appraiser.invalid".into()];
+        assert!(verify_quote(&leaf, &evidence, &urls, None)
+            .unwrap_err()
+            .contains("cannot be sent"));
     }
 }

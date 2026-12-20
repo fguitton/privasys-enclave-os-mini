@@ -271,6 +271,7 @@ pub(super) fn run_blocking(
         exchange.advance(tls, policy, identity)?;
         if exchange.is_complete() {
             return super::appraise_evidence(
+                tls,
                 exchange.peer_evidence().ok_or("RA-TLS: evidence missing")?,
                 policy,
                 pool,
