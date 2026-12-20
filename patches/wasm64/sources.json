@@ -2,21 +2,20 @@
   {
     "name": "wasmtime",
     "url": "https://github.com/fguitton/honest-wasmtime",
-    "revision": "e948bf9e169841093b731dd9343177ea9dcbade4",
-    "files_sha256": "92c5ae72b2d5e683054b5ee7ee4280d2420099109a205b5d0a588508c2e74d14"
+    "revision": "826fd09799f046c00a3442b1df4082c3d24e6bba",
+    "files_sha256": "22a5b95628535aa2da4e2101bdd64338e2f5c209d2655a890b85b9afd08762d6"
   },
   {
     "name": "wasm-tools",
     "url": "https://github.com/bytecodealliance/wasm-tools",
-    "revision": "d66d4364c441d8b0122628509be52bd53c352a6e",
-    "patch_sha256": "652c5d0065097633f9373630a7d7ec3248a6f9ff0fd27251f2108189a16d3449",
-    "files_sha256": "21846b1e685e80b963daf1442938000009aafbee8ca79133583029afd9fa9cfb"
+    "revision": "9929c14cfcaf56a0024eb43f7e41495bcda14cbc",
+    "files_sha256": "d55067622b508ffac470d474fb4d2f1cd96346a3566ac360264ff3cc5d8da5c1"
   },
   {
     "name": "wit-bindgen",
     "url": "https://github.com/bytecodealliance/wit-bindgen",
-    "revision": "32bcc3c00bfe987364d1eccd8c89f7d86ef53389",
-    "patch_sha256": "5e341ea60a47fe67722afe6c6dd97b944bff11b5b2edf6462a84949ca8219ac0",
-    "files_sha256": "2e987e0a8b0c784c773f5e37d4b8cf117d380e8e8d579b0c4d8fbad2d9e4ec8f"
+    "revision": "d3a219cef1d86334ea77c13a82375add4fe6d5c0",
+    "patch_sha256": "13a404de8ce60d4d1e781579d11740c2ef78526383634b01fcf2aea8f9d14e35",
+    "files_sha256": "306ebfebafebaa47385725a78fb99654069b829bcdb79a1e62ec8fdf6df3a608"
   }
 ]

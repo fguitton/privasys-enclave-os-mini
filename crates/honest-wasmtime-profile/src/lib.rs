@@ -57,10 +57,10 @@ pub fn new_store<T: 'static>(engine: &wasmtime::Engine, data: T) -> wasmtime::St
 }
 
 /// Frozen semantic profile identity.
-pub const PROFILE_ID: &str = "honest-s2-x86_64-sgx-memory64-v2";
+pub const PROFILE_ID: &str = "honest-s2-x86_64-sgx-memory64-v3";
 /// Pinned Wasmtime source used by both complementary build roles: the
 /// memory64 fork revision that `patches/wasm64/sources.json` pins.
-pub const WASMTIME_COMMIT: &str = "e948bf9e169841093b731dd9343177ea9dcbade4";
+pub const WASMTIME_COMMIT: &str = "826fd09799f046c00a3442b1df4082c3d24e6bba";
 /// Explicit AOT target. Supplying it disables host-native feature inference.
 pub const TARGET_TRIPLE: &str = "x86_64-unknown-linux-gnu";
 /// Conservative x86-64 baseline: architectural SSE2 only, no inferred extras.
@@ -71,13 +71,12 @@ pub const WIT_PACKAGE_SHA256: [u8; 32] = [
     0xc1, 0x55, 0x5e, 0xd9, 0x2f, 0x70, 0x73, 0xc6, 0x1b, 0x8c, 0x38, 0x53, 0x90, 0xb6, 0x98, 0x82,
 ];
 /// Fuel schedule is part of semantic compatibility, not a local tuning knob.
-/// v2 carries the v49.0.1 fuel fixes: fuel across `call_ref` and `try_table`,
-/// and host allocation for component `Val` records.
-pub const FUEL_SCHEDULE_ID: &str = "wasmtime-47-default-fuel-v2";
+/// Successful memory growth charges per page after allocation. Refused growth skips that charge.
+pub const FUEL_SCHEDULE_ID: &str = "wasmtime-52-rc1-default-fuel-v3";
 /// Closed host ABI/linker family selected by WIT v0.2.
 pub const HOST_LINKER_PROFILE_ID: &str = "honest-stage-host-v0.2.0";
 /// Builder/toolchain identity bound by the S2 source lock.
-pub const BUILDER_PROFILE_ID: &str = "honest-m0-pinned-component-memory64-aot-v1";
+pub const BUILDER_PROFILE_ID: &str = "honest-m0-pinned-component-memory64-aot-v2";
 
 /// Exact enabled `wasmparser::WasmFeatures` bits for the pinned Wasmtime.
 ///
@@ -520,7 +519,7 @@ mod tests {
     fn canonical_descriptor_encoding_is_stable() {
         let bytes = ProfileDescriptor::canonical().to_canonical_bytes();
         assert_eq!(&bytes[..6], b"HWTP\x04\x00");
-        assert_eq!(bytes.len(), 1253);
+        assert_eq!(bytes.len(), 1169);
         assert_eq!(
             ProfileDescriptor::canonical().wasm_feature_bits,
             WASM_FEATURE_BITS
@@ -528,9 +527,9 @@ mod tests {
         assert_eq!(
             profile_digest(),
             [
-                0xe1, 0x45, 0xde, 0x48, 0xe3, 0xe2, 0x77, 0x3f, 0xc5, 0xf6, 0x97, 0x42, 0xb0, 0x6f,
-                0x7b, 0x5e, 0xe6, 0x9d, 0x16, 0x73, 0xfa, 0xe0, 0x7a, 0x00, 0x65, 0x85, 0x8e, 0x83,
-                0x31, 0xa4, 0xbc, 0x20
+                0xe6, 0x24, 0x65, 0x61, 0x2d, 0x3c, 0x7b, 0x43, 0xe1, 0xd3, 0x05, 0xa6, 0x83, 0xae,
+                0xb6, 0x44, 0xd7, 0xd4, 0x0a, 0xf1, 0x40, 0x8a, 0xcf, 0x97, 0xdf, 0x9b, 0x2a, 0x24,
+                0x25, 0x05, 0xa6, 0x54
             ]
         );
     }
