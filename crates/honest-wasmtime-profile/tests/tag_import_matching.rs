@@ -7,12 +7,12 @@
 //! adjacent `.wat` encoded by the pinned wasm-tools `wat` crate.
 #![cfg(any(feature = "aot", feature = "runtime-sgx"))]
 
-use honest_wasmtime_profile::canonical_config;
+use honest_wasmtime_profile::{canonical_config, Engine};
 
 /// Exercise the AOT tools' full validation and compilation path.
 #[cfg(feature = "aot")]
 fn validate(bytes: &[u8]) -> Result<(), String> {
-    let engine = honest_wasmtime_profile::Engine::new(&canonical_config()).expect("canonical engine");
+    let engine = Engine::new(&canonical_config()).expect("canonical engine");
     engine
         .precompile_component(bytes)
         .map(|_| ())
@@ -22,8 +22,8 @@ fn validate(bytes: &[u8]) -> Result<(), String> {
 /// The runtime has no compiler. Check the same fixtures with its own parser and feature set.
 #[cfg(feature = "runtime-sgx")]
 fn validate(bytes: &[u8]) -> Result<(), String> {
-    let features = canonical_config().get_wasm_features();
-    wasmtime::wasmparser::Validator::new_with_features(features)
+    let engine = Engine::new(&canonical_config()).expect("canonical engine");
+    wasmtime::wasmparser::Validator::new_with_features(engine.get_wasm_features())
         .validate_all(bytes)
         .map(|_| ())
         .map_err(|error| format!("{error:?}"))
