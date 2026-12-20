@@ -21,6 +21,8 @@ crate-type = ["staticlib", "rlib"]
 fallible-allocation-v1 = ["enclave-os-common/fallible-allocation-v1", "enclave-os-egress?/fallible-allocation-v1"]
 # Untrusted elapsed observations only; disabled in product builds.
 diagnostic-transfer-profile = []
+# Application-byte timing in the shared RA-TLS session owner.
+request-costs = []
 default = ["sgx", "default-ecall"]
 sgx = []
 # Provides the default ecall_run implementation.

@@ -1056,6 +1056,8 @@ impl IngressServer {
                             return false;
                         }
                         let close = header.connection_close;
+                        #[cfg(feature = "request-costs")]
+                        session.observe_stream_head(&header, head, length);
                         if session.consume_stream_head(head).is_err() {
                             self.send_close(conn_id);
                             return false;
@@ -1509,6 +1511,11 @@ impl Drop for IngressServer {
             }
             self.send_close(conn_id);
         }
+        #[cfg(feature = "request-costs")]
+        enclave_os_common::enclave_log_info!(
+            "MINI-HTTP-TIMING-END {{\"count\":{}}}",
+            super::session::request_timing::terminal_count()
+        );
     }
 }
 

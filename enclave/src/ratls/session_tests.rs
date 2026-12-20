@@ -290,6 +290,7 @@ fn replacement_during_handshake_requires_a_new_connection() {
     let store = CertStore::new();
     register(&store, "a.test");
     let (mut client, mut session) = pair(&store, "a.test");
+    assert!(session.timing.is_none(), "ordinary sessions do not log");
     session.feed_tls_bytes(&flight(&mut client)).unwrap();
     assert!(session.is_handshaking());
     register(&store, "a.test");
@@ -343,6 +344,8 @@ fn replacement_rejects_buffered_requests_and_re_attestation() {
     checked_session_table_refusal();
     checked_connection_metadata_tables();
     checked_fixed_channel_binder();
+    checked_request_service_timing();
+    super::request_timing::check_interruption();
     checked_retained_certificate();
     checked_retained_tls_config();
     checked_retained_evidence();
@@ -2286,5 +2289,132 @@ fn checked_steady_state_backing() {
             rustls::internal::state::connection_allocation(&session.tls_conn),
             Some(before)
         );
+    }
+}
+
+fn checked_request_service_timing() {
+    let store = CertStore::new();
+    store.register(AppIdentity {
+        hostname: "timing.test".into(),
+        config: vec![],
+        attested_endpoint: Some(enclave_os_common::modules::AttestedEndpointIdentity {
+            endpoint_manifest_id: [1; 16],
+            endpoint_manifest_digest: [2; 32],
+            endpoint_id: [3; 16],
+            operation_id: [4; 16],
+            workflow_generation_id: [5; 16],
+            entry_stage_id: 6,
+            workflow_id: [7; 16],
+            workflow_manifest_digest: [8; 32],
+            route_digest: [9; 32],
+            activation_epoch: 10,
+        }),
+    });
+    let (mut client, mut session) = pair(&store, "timing.test");
+    handshake(&mut client, &mut session);
+    assert!(session.timing.is_some(), "workflow sessions log");
+    let binder = session.channel_binder().unwrap();
+    let digest = ring::digest::digest(&ring::digest::SHA256, &binder);
+    let expected: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+
+    let head = format!(
+        "POST {} HTTP/1.1\r\nHost: timing.test\r\nContent-Length: 6\r\n\r\n",
+        enclave_os_common::modules::HONEST_PROPOSAL_ROUTE
+    );
+    write_requests(&mut client, &mut session, head.as_bytes());
+    let (header, bytes, length) = session.stream_head().unwrap().unwrap();
+    session.observe_stream_head(&header, bytes, length);
+    session.consume_stream_head(bytes).unwrap();
+    write_requests(&mut client, &mut session, b"sec");
+    assert_eq!(session.stream_fragment(6), b"sec");
+    write_requests(
+        &mut client,
+        &mut session,
+        b"retGET /redacted HTTP/1.1\r\nHost: timing.test\r\n\r\n",
+    );
+    assert_eq!(session.stream_fragment(3), b"ret");
+    session.finish_stream_input().unwrap();
+    session.send_http_response(200, b"private", false).unwrap();
+
+    let first = &session.timing.as_ref().unwrap().observed[0];
+    assert_eq!(first["request_ordinal"], 1);
+    assert_eq!(first["request_bytes"], head.len() + 6);
+    assert_eq!(
+        first["response_bytes"],
+        enclave_os_common::protocol::format_http_response(200, b"private", false).len()
+    );
+    assert_eq!(first["channel_binding_sha256"], expected);
+    assert_eq!(first["proposal"], true);
+    assert_eq!(first["success"], true);
+    assert_eq!(first["has_body"], true);
+    let edges = [
+        "request_first_ns",
+        "request_last_ns",
+        "response_first_ns",
+        "response_last_ns",
+    ]
+    .map(|key| first[key].as_u64().unwrap());
+    assert!(edges.windows(2).all(|pair| pair[0] <= pair[1]));
+    assert!(first["termination_ns"].is_null());
+
+    assert_eq!(
+        session.recv_http_request().unwrap().unwrap().path,
+        "/redacted"
+    );
+    let drops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    session
+        .queue_http_response_owned(
+            503,
+            "application/json",
+            &[],
+            owned_body(vec![42; 2 * super::TLS_RESPONSE_STEP_BYTES], &drops),
+            false,
+            false,
+        )
+        .continue_value()
+        .unwrap();
+    let _ = session.progress_http_response().unwrap();
+    assert!(session.has_pending_response());
+    assert_eq!(session.timing.as_ref().unwrap().observed.len(), 1);
+    while session.has_pending_response() {
+        let _ = session.progress_http_response().unwrap();
+    }
+    let rows = &session.timing.as_ref().unwrap().observed;
+    assert_eq!(rows.len(), 2);
+    let second = &rows[1];
+    assert_eq!(second["request_ordinal"], 2);
+    assert_eq!(
+        second["request_bytes"],
+        b"GET /redacted HTTP/1.1\r\nHost: timing.test\r\n\r\n".len()
+    );
+    assert_eq!(
+        second["response_bytes"],
+        enclave_os_common::protocol::format_http_response(
+            503,
+            &vec![42; 2 * super::TLS_RESPONSE_STEP_BYTES],
+            false
+        )
+        .len()
+    );
+    assert_eq!(second["channel_binding_sha256"], expected);
+    assert_eq!(second["proposal"], false);
+    assert_eq!(second["has_body"], false);
+    assert_eq!(second["success"], false);
+    assert_eq!(second["http_status"], 503);
+    assert_eq!(second["request_first_ns"], edges[1]);
+    assert_eq!(second["request_last_ns"], edges[1]);
+    assert!(
+        second["response_first_ns"].as_u64().unwrap()
+            <= second["response_last_ns"].as_u64().unwrap()
+    );
+    let encoded = serde_json::to_string(rows).unwrap();
+    for private in [
+        "timing.test",
+        "redacted",
+        "secret",
+        "private",
+        "Content-Length",
+    ] {
+        assert!(!encoded.contains(private));
     }
 }

@@ -51,13 +51,7 @@ pub enum UntrustedMonotonicClockError {
     MillisecondOverflow,
 }
 
-/// Sample the host's untrusted `CLOCK_MONOTONIC` value in milliseconds.
-///
-/// Unlike `std::time::Instant` in the pinned SGX sysroot, this boundary never
-/// unwraps an OCALL failure and never constructs an SDK time value before
-/// validating both fields. Malformed host output is reported without panicking.
-/// The conversion intentionally rounds down sub-millisecond precision.
-pub fn untrusted_monotonic_millis() -> Result<u64, UntrustedMonotonicClockError> {
+fn monotonic_sample() -> Result<timespec, UntrustedMonotonicClockError> {
     let mut result = -1;
     let mut error = 0;
     let mut sample = timespec::default();
@@ -71,6 +65,32 @@ pub fn untrusted_monotonic_millis() -> Result<u64, UntrustedMonotonicClockError>
         return Err(UntrustedMonotonicClockError::Host(error));
     }
 
+    Ok(sample)
+}
+
+/// Diagnostic only. An untrusted sample must never influence dispatch or authorization.
+#[cfg(feature = "request-costs")]
+pub(crate) fn untrusted_monotonic_nanos() -> Option<u64> {
+    let sample = monotonic_sample().ok()?;
+    let nanos = u64::try_from(sample.tv_nsec).ok()?;
+    const SECOND: u64 = 1_000_000_000;
+    if nanos >= SECOND {
+        return None;
+    }
+    u64::try_from(sample.tv_sec)
+        .ok()?
+        .checked_mul(SECOND)?
+        .checked_add(nanos)
+}
+
+/// Sample the host's untrusted `CLOCK_MONOTONIC` value in milliseconds.
+///
+/// Unlike `std::time::Instant` in the pinned SGX sysroot, this boundary never
+/// unwraps an OCALL failure and never constructs an SDK time value before
+/// validating both fields. Malformed host output is reported without panicking.
+/// The conversion intentionally rounds down sub-millisecond precision.
+pub fn untrusted_monotonic_millis() -> Result<u64, UntrustedMonotonicClockError> {
+    let sample = monotonic_sample()?;
     checked_monotonic_millis(sample.tv_sec, sample.tv_nsec).map_err(|error| match error {
         MonotonicTimespecError::NegativeSeconds => UntrustedMonotonicClockError::NegativeSeconds,
         MonotonicTimespecError::InvalidNanoseconds => {
