@@ -31,7 +31,10 @@ const HONEST_PERMIT_DISCOVERY_ROUTE: &str = "/honest/v1/ehds/permit-actions/disc
 /// Match the closed permit-service request targets.
 #[must_use]
 pub fn is_honest_permit_action_path(path: &str) -> bool {
-    matches!(path, HONEST_PERMIT_DECISION_ROUTE | HONEST_PERMIT_DISCOVERY_ROUTE)
+    matches!(
+        path,
+        HONEST_PERMIT_DECISION_ROUTE | HONEST_PERMIT_DISCOVERY_ROUTE
+    )
 }
 pub const HONEST_COMPONENT_STAGING_ROUTE: &str = "/honest/v1/components/staging";
 pub const HONEST_LOCAL_CONTROL_ROUTE: &str = "/honest/v1/control";
@@ -282,10 +285,15 @@ pub fn classify_honest_ingress(
         return HonestIngressRoute::Proposal;
     }
     if is_honest_permit_action_path(path) {
-        let exporter = context.channel_binder.as_deref()
+        let exporter = context
+            .channel_binder
+            .as_deref()
             .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok());
         return if context.ingress_class == IngressClass::ExternalNetwork
-            && context.server_name.as_deref().is_some_and(|name| name != HONEST_PEER_SNI)
+            && context
+                .server_name
+                .as_deref()
+                .is_some_and(|name| name != HONEST_PEER_SNI)
             && context.attested_endpoint.is_some()
             && exporter.is_some_and(|value| value != [0; 32])
         {
@@ -447,7 +455,11 @@ mod tests {
         let mut client = context(Some("permits.s1.invalid"), false);
         client.channel_binder = Some(vec![1; 32]);
         assert_eq!(
-            classify_honest_ingress(&HttpMethod::Post, super::HONEST_PERMIT_DECISION_ROUTE, &client),
+            classify_honest_ingress(
+                &HttpMethod::Post,
+                super::HONEST_PERMIT_DECISION_ROUTE,
+                &client
+            ),
             HonestIngressRoute::Denied,
         );
         client.attested_endpoint = Some(super::AttestedEndpointIdentity {
@@ -462,7 +474,10 @@ mod tests {
             route_digest: [10; 32],
             activation_epoch: 11,
         });
-        for path in [super::HONEST_PERMIT_DECISION_ROUTE, super::HONEST_PERMIT_DISCOVERY_ROUTE] {
+        for path in [
+            super::HONEST_PERMIT_DECISION_ROUTE,
+            super::HONEST_PERMIT_DISCOVERY_ROUTE,
+        ] {
             assert_eq!(
                 classify_honest_ingress(&HttpMethod::Post, path, &client),
                 HonestIngressRoute::PermitAction,
