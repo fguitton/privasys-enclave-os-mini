@@ -226,7 +226,8 @@ pub(crate) fn tee_matches(
         return false;
     }
     let verdicts = match enclave_os_egress::attestation::verify_quote_statuses(
-        &evidence.evidence,
+        peer_der,
+        &pe.as_evidence(),
         &urls,
         pool,
     ) {
@@ -957,7 +958,9 @@ mod auto_migrate_tests {
         assert!(serde_json::from_value::<AttestationProfile>(current.clone()).is_err());
         current["acceptable_tcb_statuses"] = serde_json::Value::Null;
         assert!(serde_json::from_value::<AttestationProfile>(current).is_err());
-        let mut report = serde_json::json!({"success": true, "tcbStatus": "UpToDate"});
+        let mut report = serde_json::json!({
+            "success": true, "tcbStatus": "UpToDate", "quoteSha256": "11".repeat(32)
+        });
         assert!(
             serde_json::from_value::<enclave_os_egress::attestation::VerifyResponse>(
                 report.clone()

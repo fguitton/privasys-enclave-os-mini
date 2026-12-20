@@ -205,45 +205,57 @@ fn report_data_parts(spki_der: &[u8], parts: &[&[u8]], gpu: Option<&[u8]>) -> [u
     let pk = digest::digest(&digest::SHA256, spki_der);
     let mut hash = digest::Context::new(&digest::SHA512);
     hash.update(pk.as_ref());
-    for part in parts {
-        hash.update(part);
-    }
-    if let Some(gpu) = gpu.filter(|bytes| !bytes.is_empty()) {
-        hash.update(digest::digest(&digest::SHA256, gpu).as_ref());
-    }
+    visit_binding(parts, gpu, |part| hash.update(part));
     let mut out = [0u8; 64];
     out.copy_from_slice(hash.finish().as_ref());
     out
 }
 
-/// The `report_data` a server's quote must carry for the leaf `spki_der` and
-/// the evidence `ev`. The verifier predicts it; it never accepts a value from
-/// the peer.
-pub fn expected_report_data(spki_der: &[u8], ev: &Evidence) -> Result<[u8; 64], String> {
+fn visit_binding(parts: &[&[u8]], gpu: Option<&[u8]>, mut append: impl FnMut(&[u8])) {
+    for part in parts {
+        append(part);
+    }
+    if let Some(gpu) = gpu.filter(|bytes| !bytes.is_empty()) {
+        append(digest::digest(&digest::SHA256, gpu).as_ref());
+    }
+}
+
+fn evidence_parts(ev: &Evidence) -> Result<[&[u8]; 2], String> {
     match ev.mode {
         AttestationMode::Deterministic => {
             if ev.quote_time.len() != QUOTE_TIME_LEN {
                 return Err("deterministic evidence needs a quote_time".into());
             }
-            Ok(deterministic_report_data(
-                spki_der,
-                &ev.quote_time,
-                ev.gpu_evidence.as_deref(),
-            ))
+            Ok([ev.quote_time.as_bytes(), &[]])
         }
-        AttestationMode::Challenge => {
-            let (ctx, hctx) = match (ev.context, ev.hctx) {
-                (Some(c), Some(h)) => (c, h),
-                _ => return Err("challenge evidence needs a context and an exporter value".into()),
-            };
-            Ok(challenge_report_data(
-                spki_der,
-                &ctx,
-                &hctx,
-                ev.gpu_evidence.as_deref(),
-            ))
-        }
+        AttestationMode::Challenge => match (&ev.context, &ev.hctx) {
+            (Some(ctx), Some(hctx)) => Ok([ctx, hctx]),
+            _ => Err("challenge evidence needs a context and an exporter value".into()),
+        },
     }
+}
+
+/// Exact bytes following SHA-256(SPKI) in the report-data preimage.
+/// Use only the evidence already verified for this TLS connection.
+pub fn evidence_binding(ev: &Evidence) -> Result<Vec<u8>, String> {
+    let parts = evidence_parts(ev)?;
+    let mut binding = Vec::new();
+    binding
+        .try_reserve_exact(parts[0].len() + parts[1].len() + digest::SHA256.output_len())
+        .map_err(|_| "RA-TLS: binding allocation failed")?;
+    visit_binding(&parts, ev.gpu_evidence.as_deref(), |part| {
+        binding.extend_from_slice(part)
+    });
+    Ok(binding)
+}
+
+/// Predict the report data from the leaf and evidence without allocating.
+pub fn expected_report_data(spki_der: &[u8], ev: &Evidence) -> Result<[u8; 64], String> {
+    Ok(report_data_parts(
+        spki_der,
+        &evidence_parts(ev)?,
+        ev.gpu_evidence.as_deref(),
+    ))
 }
 
 /// The deterministic binding of a server quote: `quote_time` (17 bytes) with
@@ -565,11 +577,21 @@ mod tests {
             quote_time: "2026-09-04T10:15Z".into(),
             context: None,
             hctx: None,
-            ..ev
+            ..ev.clone()
         };
         assert_eq!(
             expected_report_data(&spki, &det).unwrap(),
             deterministic_report_data(&spki, "2026-09-04T10:15Z", None)
         );
+        for mut evidence in [ev, det] {
+            for gpu in [None, Some(vec![]), Some(vec![3, 4])] {
+                evidence.gpu_evidence = gpu;
+                let binding = evidence_binding(&evidence).unwrap();
+                assert_eq!(
+                    report_data(&spki, &binding),
+                    expected_report_data(&spki, &evidence).unwrap()
+                );
+            }
+        }
     }
 }
