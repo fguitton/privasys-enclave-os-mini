@@ -748,7 +748,8 @@ pub const fn key_value_scan_payload_bytes(
     key_bytes: usize,
     value_bytes: usize,
 ) -> Option<usize> {
-    if items > u32::MAX as usize || key_bytes > u32::MAX as usize || value_bytes > u32::MAX as usize {
+    if items > u32::MAX as usize || key_bytes > u32::MAX as usize || value_bytes > u32::MAX as usize
+    {
         return None;
     }
     let Some(entry_bytes) = KV_SCAN_ENTRY_LENGTH_BYTES.checked_add(key_bytes) else {
@@ -1481,8 +1482,8 @@ mod tests {
         assert_eq!(
             encoded,
             [
-                2, 0, 0, 0, 2, 0, 0, 0, b'k', b'1', 2, 0, 0, 0, b'v', b'1', 2, 0, 0, 0,
-                b'k', b'2', 0, 0, 0, 0,
+                2, 0, 0, 0, 2, 0, 0, 0, b'k', b'1', 2, 0, 0, 0, b'v', b'1', 2, 0, 0, 0, b'k', b'2',
+                0, 0, 0, 0,
             ]
         );
         for (items, key_bytes, value_bytes) in [(0, 0, 0), (1, 0, 0), (3, 5, 11)] {
