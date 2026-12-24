@@ -3034,7 +3034,7 @@ impl IngressServer {
                     else {
                         return HttpHandleResult::err(503, "quote timestamp unavailable");
                     };
-                    match attestation::sgx_quote_paid(&rd) {
+                    match session.observe_quote(|| attestation::sgx_quote_paid(&rd)) {
                         Ok(q) => (q, quote_time),
                         Err(e) => {
                             enclave_log_error!("challenge quote failed: {}", e);

@@ -105,6 +105,7 @@ impl Input {
 
 #[derive(Default)]
 struct Exchange {
+    quote: [Stamp; 2],
     first: Stamp,
     last: Stamp,
     remaining: usize,
@@ -119,6 +120,7 @@ struct Exchange {
 
 #[derive(serde::Serialize)]
 struct Observation {
+    quote_edges_ns: [Stamp; 2],
     sequence: u64,
     request_ordinal: u64,
     channel_binding_sha256: Option<String>,
@@ -146,6 +148,16 @@ pub(super) struct Session {
 }
 
 impl Session {
+    pub(super) fn observe_quote<T>(&mut self, obtain: impl FnOnce() -> T) -> T {
+        let Some(request) = &mut self.active else {
+            return obtain();
+        };
+        let start = now();
+        let result = obtain();
+        request.quote = [start, now()];
+        result
+    }
+
     pub(super) fn needs_binding(&self) -> bool {
         self.binding.is_none()
     }
@@ -237,6 +249,7 @@ impl Session {
             value
         });
         let row = Observation {
+            quote_edges_ns: current.quote,
             sequence: SEQUENCE.fetch_add(1, Ordering::Relaxed),
             request_ordinal: self.ordinal,
             channel_binding_sha256: binding,
@@ -283,10 +296,13 @@ pub(super) fn check_interruption() {
     let mut session = Session::default();
     session.received(1, Some(1), None);
     session.respond(400);
+    assert_eq!(session.observe_quote(|| 42), 42);
     session.written(2, None);
     session.written(3, Some(4));
     session.finish(false);
     let row = &session.observed[0];
+    assert!(row["quote_edges_ns"][0].is_u64());
+    assert!(row["quote_edges_ns"][1].as_u64() >= row["quote_edges_ns"][0].as_u64());
     assert_eq!(row["success"], false);
     assert!(row["sequence"].as_u64().unwrap() < terminal_count());
     assert!(row["channel_binding_sha256"].is_null());

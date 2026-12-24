@@ -1209,6 +1209,13 @@ impl RaTlsSession {
             .map(retained_evidence::RetainedEvidence::evidence)
     }
 
+    pub(super) fn observe_quote<T>(&mut self, obtain: impl FnOnce() -> T) -> T {
+        match &mut self.timing {
+            Some(timing) => timing.observe_quote(obtain),
+            None => obtain(),
+        }
+    }
+
     pub(crate) fn set_local_evidence(&mut self, value: retained_evidence::RetainedEvidence) {
         self.local_evidence = Some(value);
     }
