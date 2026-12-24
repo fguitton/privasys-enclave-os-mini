@@ -1210,10 +1210,11 @@ impl RaTlsSession {
     }
 
     pub(super) fn observe_quote<T>(&mut self, obtain: impl FnOnce() -> T) -> T {
-        match &mut self.timing {
-            Some(timing) => timing.observe_quote(obtain),
-            None => obtain(),
+        #[cfg(any(test, feature = "request-costs"))]
+        if let Some(timing) = &mut self.timing {
+            return timing.observe_quote(obtain);
         }
+        obtain()
     }
 
     pub(crate) fn set_local_evidence(&mut self, value: retained_evidence::RetainedEvidence) {
