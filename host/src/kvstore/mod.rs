@@ -6,6 +6,7 @@
 //! Stores opaque encrypted blobs keyed by encrypted keys.
 //! The host never sees plaintext – all encryption happens inside the enclave.
 
+mod room;
 pub mod storage;
 
 pub use storage::*;
