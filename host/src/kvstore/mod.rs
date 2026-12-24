@@ -7,6 +7,7 @@
 //! The host never sees plaintext – all encryption happens inside the enclave.
 
 mod room;
-pub mod storage;
+mod storage;
+mod store;
 
-pub use storage::*;
+pub use store::*;
