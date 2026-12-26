@@ -11,7 +11,10 @@ use rocksdb::Options;
 use std::{
     fs,
     io::ErrorKind,
-    os::{fd::AsRawFd, unix::ffi::OsStrExt},
+    os::{
+        fd::AsRawFd,
+        unix::{ffi::OsStrExt, fs::MetadataExt},
+    },
     path::{Path, PathBuf},
 };
 
@@ -97,7 +100,10 @@ impl Needs {
         }
     }
     const fn admits(self, free: u64, reserve_held: bool, write: Write, bytes: u64) -> bool {
-        free >= self.mark(write, reserve_held).saturating_add(bytes)
+        match self.mark(write, reserve_held).checked_add(bytes) {
+            Some(required) => free >= required,
+            None => false,
+        }
     }
     const fn opens_without_reserve(self, free: u64) -> bool {
         free >= self.reserve()
@@ -137,15 +143,30 @@ impl Room {
             needs,
             reserve_held: false,
         };
-        room.reserve_held = match fs::metadata(room.reserve_path()) {
-            Ok(found) => found.len() == needs.reserve(),
-            Err(error) if error.kind() == ErrorKind::NotFound => false,
+        room.reserve_held = match fs::symlink_metadata(room.reserve_path()) {
+            Ok(found) => Self::backed(&found, needs.reserve())?,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(room),
             Err(error) => return Err(error).context("space reserve"),
         };
         if !room.reserve_held || !needs.opens_without_reserve(room.free()?) {
             room.give_up_reserve()?;
         }
         Ok(room)
+    }
+
+    // A correct length alone can describe a sparse file. Only a private
+    // regular file can return its allocated blocks on the final unlink.
+    fn backed(found: &fs::Metadata, bytes: u64) -> Result<bool> {
+        ensure!(
+            found.is_file() && found.nlink() == 1,
+            "space reserve is not a private regular file"
+        );
+        // Unix st_blocks counts 512-byte units regardless of block size.
+        Ok(found.len() == bytes && found.blocks() >= bytes.div_ceil(512))
+    }
+
+    pub fn reserve_held(&self) -> bool {
+        self.reserve_held
     }
 
     fn reserve_path(&self) -> PathBuf {
@@ -174,7 +195,10 @@ impl Room {
             );
             found.assume_init()
         };
-        Ok(found.f_bavail * found.f_frsize)
+        found
+            .f_bavail
+            .checked_mul(found.f_frsize)
+            .context("store free byte count overflow")
     }
 
     /// Whether bulk values are refused at `free` bytes.
@@ -188,15 +212,21 @@ impl Room {
         if self.reserve_held {
             return Ok(());
         }
-        let taken = (|| {
-            let file = fs::File::create(self.reserve_path())?;
+        // On a collision neither truncate nor clean up the other file.
+        let file = fs::File::create_new(self.reserve_path()).context("creating the space reserve")?;
+        let taken = (|| -> Result<()> {
             let length =
                 libc::off_t::try_from(self.needs.reserve()).map_err(std::io::Error::other)?;
             // SAFETY: the file is open for the whole call.
             if unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, length) } != 0 {
-                return Err(std::io::Error::last_os_error());
+                return Err(std::io::Error::last_os_error().into());
             }
-            file.sync_all()
+            file.sync_all()?;
+            ensure!(
+                Self::backed(&file.metadata()?, self.needs.reserve())?,
+                "space reserve not fully allocated"
+            );
+            Ok(())
         })();
         if let Err(error) = taken {
             self.give_up_reserve()?;
@@ -241,6 +271,13 @@ mod tests {
             }
         }
         assert!(!needs.admits(u64::MAX - 1, true, Write::Control, u64::MAX));
+        for write in [Write::Bulk, Write::Control] {
+            for held in [false, true] {
+                let maximum = u64::MAX - needs.mark(write, held);
+                assert!(needs.admits(u64::MAX, held, write, maximum));
+                assert!(!needs.admits(u64::MAX, held, write, maximum + 1));
+            }
+        }
         assert!(needs.control_mark() < needs.bulk_mark());
     }
 
@@ -273,5 +310,27 @@ mod tests {
             .unwrap();
         assert!(!Room::open(directory.path(), small).unwrap().reserve_held);
         assert!(!room.reserve_path().exists());
+
+        let path = room.reserve_path();
+        fs::File::create_new(&path)
+            .unwrap()
+            .set_len(small.reserve())
+            .unwrap();
+        let mut empty = Room::open(directory.path(), small).unwrap();
+        assert!(!empty.reserve_held());
+        assert!(!path.exists());
+
+        let other = directory.path().join("other");
+        fs::write(&other, b"kept").unwrap();
+        std::os::unix::fs::symlink(&other, &path).unwrap();
+        assert!(Room::open(directory.path(), small).is_err());
+        assert!(empty.take_reserve().is_err());
+        assert!(path.is_symlink());
+        fs::remove_file(&path).unwrap();
+        fs::hard_link(&other, &path).unwrap();
+        assert!(Room::open(directory.path(), small).is_err());
+        assert!(empty.take_reserve().is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"kept");
+        assert_eq!(fs::read(&other).unwrap(), b"kept");
     }
 }

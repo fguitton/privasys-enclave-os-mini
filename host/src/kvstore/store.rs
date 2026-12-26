@@ -68,33 +68,36 @@ impl Store {
             tended: None,
         };
         let free = store.room.free()?;
-        store.tend(free);
+        store.tend(free)?;
         Ok(store)
     }
 
     /// Refuse a write that the disk may not hold. RocksDB must not see it.
     fn admit(&mut self, write: Write, bytes: u64) -> Result<()> {
         let free = self.room.free()?;
-        self.tend(free);
+        let free = self.tend(free)?;
         self.room.admit(free, write, bytes)
     }
 
     /// Once space was short, write deletions out so that RocksDB compacts what
     /// they cover. Hold the reserve when space is not short.
-    fn tend(&mut self, free: u64) {
+    fn tend(&mut self, mut free: u64) -> Result<u64> {
         let short = self.room.short(free);
         self.reclaiming |= short;
         if self.tended.is_some_and(|at| at.elapsed() < TEND_INTERVAL) {
-            return;
+            return Ok(free);
         }
         self.tended = Some(Instant::now());
-        if !short {
+        if !short && !self.room.reserve_held() {
             if let Err(error) = self.room.take_reserve() {
                 log::warn!("KV store: {error:#}");
             }
+            // A new reserve lowers the bulk mark but consumes disk. A
+            // failed attempt can also leave allocated blocks behind.
+            free = self.room.free()?;
         }
         if !self.reclaiming {
-            return;
+            return Ok(free);
         }
         let mut options = FlushOptions::default();
         options.set_wait(false);
@@ -108,6 +111,7 @@ impl Store {
             }
         }
         self.reclaiming = short || !self.deleted.is_empty();
+        Ok(free)
     }
 
     fn put(&mut self, table: &str, key: &[u8], value: &[u8]) -> Result<()> {
@@ -260,6 +264,16 @@ mod tests {
     fn refused_writes_do_not_reach_rocksdb() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(directory.path(), SMALL).unwrap();
+        // Force the next scheduled attempt to allocate a fresh reserve.
+        // A sentinel pre-allocation sample must not reach admission.
+        let fresh = tempfile::tempdir().unwrap();
+        store.room = Room::open(fresh.path(), SMALL).unwrap();
+        store.tended = None;
+        let after = store.tend(u64::MAX).unwrap();
+        assert!(store.room.reserve_held());
+        assert!(after < u64::MAX - SMALL.bulk_mark());
+        assert!(store.room.admit(after, Write::Bulk, after).is_err());
+        store.room = Room::open(directory.path(), SMALL).unwrap();
         let bulk = vec![7; 64 * 1024];
         store.put("kept", b"key", &bulk).unwrap();
         let sequence = store.db.latest_sequence_number();
