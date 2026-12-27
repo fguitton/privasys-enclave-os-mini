@@ -82,7 +82,8 @@ def load_producer_geometry(path):
             result[key] = value
         return result
     value = json.loads(raw, object_pairs_hook=unique)
-    fields = ('default_plaintext_bytes', 'largest_plaintext_bytes', 'maximum_page_bytes', 'maximum_manifest_bytes', 'staged_group_frames', 'staged_open_slots')
+    fields = ('default_plaintext_bytes', 'largest_plaintext_bytes', 'maximum_page_bytes',
+              'maximum_manifest_bytes', 'ordinary_open_slots', 'staged_group_frames', 'staged_open_slots')
     if (set(value) != {'schema_version', 'contract', *fields}
             or type(value['schema_version']) is not int or value['schema_version'] != 1
             or value['contract'] != 'honest-source-upload-producer-geometry-v1'):
@@ -94,6 +95,8 @@ def load_producer_geometry(path):
         if type(n) is not int or not 0 < n <= 2**31-1:
             raise ValueError('invalid producer geometry scalar')
         result[key.upper()] = n
+    if result['ORDINARY_OPEN_SLOTS'] > 255:
+        raise ValueError('ordinary upload window exceeds signed Open field')
     if (result['STAGED_GROUP_FRAMES'] > result['STAGED_OPEN_SLOTS']
             or result['STAGED_OPEN_SLOTS'] > 255):
         raise ValueError('staged group exceeds signed Open field or slots')
