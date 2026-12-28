@@ -58,9 +58,7 @@ impl RetainedClientConfig {
 }
 
 fn try_arc<T>(value: T) -> Result<Arc<T>, &'static str> {
-    {
-        Arc::try_new(value).map_err(|_| REFUSED)
-    }
+    Arc::try_new(value).map_err(|_| REFUSED)
 }
 fn copy<T: Copy>(source: &[T]) -> Result<Vec<T>, &'static str> {
     let mut target = Vec::new();

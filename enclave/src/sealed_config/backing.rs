@@ -16,13 +16,11 @@ pub(crate) struct ConfigAllocator {
 
 impl ConfigAllocator {
     pub(crate) fn try_new(pool: &Arc<AllocationPoolV1>) -> Result<Self, &'static str> {
-        {
-            Ok(Self {
-                allocator: PoolMapAllocator::try_new(pool)
-                    .map_err(|_| "SealedConfig allocator origin refused")?,
-                pool: pool.clone(),
-            })
-        }
+        Ok(Self {
+            allocator: PoolMapAllocator::try_new(pool)
+                .map_err(|_| "SealedConfig allocator origin refused")?,
+            pool: pool.clone(),
+        })
     }
 
     pub(crate) fn map_allocator(&self) -> PoolMapAllocator {
@@ -36,10 +34,8 @@ impl ConfigAllocator {
     #[cfg(any(test, all(feature = "sgx-sim-attestation", target_vendor = "teaclave")))]
     /// Complete fixed metadata demand for the existing owning checks.
     pub(crate) fn metadata_bytes() -> Result<usize, &'static str> {
-        {
-            PoolMapAllocator::required_metadata_bytes()
-                .map_err(|_| "SealedConfig origin layout overflow")
-        }
+        PoolMapAllocator::required_metadata_bytes()
+            .map_err(|_| "SealedConfig origin layout overflow")
     }
 
     /// Keys use the same fallible System backend as PoolMapAllocator, with
@@ -71,11 +67,9 @@ impl ConfigAllocator {
         if length == 0 {
             return Ok(0);
         }
-        {
-            PoolMapAllocator::backend_layout(layout)
-                .map(|backend| backend.size())
-                .map_err(|_| "SealedConfig backing layout overflow")
-        }
+        PoolMapAllocator::backend_layout(layout)
+            .map(|backend| backend.size())
+            .map_err(|_| "SealedConfig backing layout overflow")
     }
 
     pub(crate) fn try_zeroed(&self, length: usize) -> Result<ConfigBytes, &'static str> {

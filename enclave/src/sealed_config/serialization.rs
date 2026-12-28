@@ -81,18 +81,16 @@ where
 }
 
 fn required_bytes(length: usize) -> Result<usize, &'static str> {
-    {
-        let layout = core::alloc::Layout::array::<u8>(length)
-            .map_err(|_| "SealedConfig buffer layout overflow")?;
-        PoolMapAllocator::required_metadata_bytes()
-            .and_then(|metadata| {
-                let backing = PoolMapAllocator::backend_layout(layout)?;
-                metadata
-                    .checked_add(backing.size())
-                    .ok_or(core::alloc::AllocError)
-            })
-            .map_err(|_| "SealedConfig allocator geometry overflow")
-    }
+    let layout = core::alloc::Layout::array::<u8>(length)
+        .map_err(|_| "SealedConfig buffer layout overflow")?;
+    PoolMapAllocator::required_metadata_bytes()
+        .and_then(|metadata| {
+            let backing = PoolMapAllocator::backend_layout(layout)?;
+            metadata
+                .checked_add(backing.size())
+                .ok_or(core::alloc::AllocError)
+        })
+        .map_err(|_| "SealedConfig allocator geometry overflow")
 }
 
 #[cfg(test)]

@@ -21,17 +21,15 @@ fn released() {
 }
 
 fn isolated(capacity: usize) -> Result<Arc<AllocationPoolV1>, &'static str> {
-    {
-        let root = enclave_os_common::allocation::shared_allocation_bytes::<AllocationPoolV1>()
-            .ok_or("sealed output root geometry")?;
-        AllocationPoolV1::try_new_with_release(
-            capacity
-                .checked_add(root)
-                .ok_or("sealed output root overflow")?,
-            Some(released),
-        )
-        .ok_or("sealed output root refused")
-    }
+    let root = enclave_os_common::allocation::shared_allocation_bytes::<AllocationPoolV1>()
+        .ok_or("sealed output root geometry")?;
+    AllocationPoolV1::try_new_with_release(
+        capacity
+            .checked_add(root)
+            .ok_or("sealed output root overflow")?,
+        Some(released),
+    )
+    .ok_or("sealed output root refused")
 }
 
 struct RefusingBacking {

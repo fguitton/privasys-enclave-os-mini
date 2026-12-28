@@ -49,7 +49,7 @@ impl ClientCredential {
         {
             use ring::{
                 rand::SystemRandom,
-                signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING},
+                signature::{EcdsaKeyPair, ECDSA_P256_SHA256_ASN1_SIGNING},
             };
             let pair = EcdsaKeyPair::from_pkcs8(
                 &ECDSA_P256_SHA256_ASN1_SIGNING,
@@ -64,6 +64,7 @@ impl ClientCredential {
             }
             #[cfg(not(target_vendor = "teaclave"))]
             {
+                use ring::signature::KeyPair;
                 let layouts = rustls::crypto::ring::sign::retained_p256_spki_layouts(
                     pair.public_key().as_ref().len(),
                 )
@@ -79,39 +80,37 @@ impl ClientCredential {
     /// original allocator metadata and all simultaneous working SPKI blocks.
     pub fn required_pool_bytes(certificates: &[&[u8]], pkcs8: &[u8]) -> Option<usize> {
         let bytes = Self::required_bytes(certificates, pkcs8)?;
-        {
-            use ring::{
-                rand::SystemRandom,
-                signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING},
-            };
-            let pair = EcdsaKeyPair::from_pkcs8(
-                &ECDSA_P256_SHA256_ASN1_SIGNING,
-                pkcs8,
-                &SystemRandom::new(),
+        use ring::{
+            rand::SystemRandom,
+            signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING},
+        };
+        let pair = EcdsaKeyPair::from_pkcs8(
+            &ECDSA_P256_SHA256_ASN1_SIGNING,
+            pkcs8,
+            &SystemRandom::new(),
+        )
+        .ok()?;
+        let [algorithm, bits, final_spki] =
+            rustls::crypto::ring::sign::retained_p256_spki_layouts(
+                pair.public_key().as_ref().len(),
             )
             .ok()?;
-            let [algorithm, bits, final_spki] =
-                rustls::crypto::ring::sign::retained_p256_spki_layouts(
-                    pair.public_key().as_ref().len(),
-                )
-                .ok()?;
-            #[cfg(not(target_vendor = "teaclave"))]
-            {
-                let _ = final_spki;
-                bytes
-                    .checked_add(algorithm.size())?
-                    .checked_add(bits.size())
+        #[cfg(not(target_vendor = "teaclave"))]
+        {
+            let _ = final_spki;
+            bytes
+                .checked_add(algorithm.size())?
+                .checked_add(bits.size())
+        }
+        #[cfg(target_vendor = "teaclave")]
+        {
+            use enclave_os_common::allocation::LoanAllocator;
+            let mut bytes = bytes.checked_add(LoanAllocator::required_origin_bytes()?)?;
+            for layout in [algorithm, bits, final_spki] {
+                bytes =
+                    bytes.checked_add(LoanAllocator::required_backend_bytes(layout).ok()?)?;
             }
-            #[cfg(target_vendor = "teaclave")]
-            {
-                use enclave_os_common::allocation::LoanAllocator;
-                let mut bytes = bytes.checked_add(LoanAllocator::required_origin_bytes()?)?;
-                for layout in [algorithm, bits, final_spki] {
-                    bytes =
-                        bytes.checked_add(LoanAllocator::required_backend_bytes(layout).ok()?)?;
-                }
-                Some(bytes)
-            }
+            Some(bytes)
         }
     }
     /// Refuse before any retained backing is allocated. This is resource

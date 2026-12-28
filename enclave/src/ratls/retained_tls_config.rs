@@ -62,21 +62,19 @@ fn retained_children_bytes(authentication: ClientAuthentication) -> Option<usize
         .checked_add(default_children_bytes()?)
 }
 fn default_children_bytes() -> Option<usize> {
+    let mut bytes = 0_usize;
+    for layout in rustls::server::server_config_default_payload_layouts()
+        .into_iter()
+        .chain(rustls::server::server_config_certificate_payload_layouts())
     {
-        let mut bytes = 0_usize;
-        for layout in rustls::server::server_config_default_payload_layouts()
-            .into_iter()
-            .chain(rustls::server::server_config_certificate_payload_layouts())
-        {
-            bytes = bytes.checked_add(
-                enclave_os_common::allocation::shared_allocation_bytes_for_layout(layout)?,
-            )?;
-        }
-        for layout in rustls::server::server_config_default_buffer_layouts().ok()? {
-            bytes = bytes.checked_add(layout.size())?;
-        }
-        Some(bytes)
+        bytes = bytes.checked_add(
+            enclave_os_common::allocation::shared_allocation_bytes_for_layout(layout)?,
+        )?;
     }
+    for layout in rustls::server::server_config_default_buffer_layouts().ok()? {
+        bytes = bytes.checked_add(layout.size())?;
+    }
+    Some(bytes)
 }
 #[derive(Clone)]
 pub(crate) struct RetainedTlsConfig(SharedAllocationV1<Payload>);

@@ -8,7 +8,6 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
-import tomllib
 
 GENERATOR = Path(__file__).with_name('prepare-request-json.py')
 
@@ -217,7 +216,9 @@ def native_run(cargo, build_root, arguments):
                          if value in ('-p', '--package')]
     selected_packages += [value.partition('=')[2] for value in front
                           if value.startswith('--package=')]
-    manifest_package = tomllib.loads(manifest.read_text()).get('package', {}).get('name')
+    # Cargo reads multi-line inline tables that Python's TOML parser refuses.
+    manifest_package = next((row['name'] for row in resolved['packages']
+                             if Path(row['manifest_path']).resolve() == manifest), None)
     def selected(name):
         return ('--workspace' in front
                 or any(value.split('@', 1)[0] == name for value in selected_packages)

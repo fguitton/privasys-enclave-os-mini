@@ -1850,73 +1850,71 @@ mod tests {
         assert!(fixture.proxy.shutdown.load(Ordering::Acquire));
         assert!(fixture.proxy.pending_to_enclave_bytes <= MAX_PENDING_TO_ENCLAVE);
 
-        {
-            // Nine ready large sockets and an already full real SPSC ring
-            // reproduce the former aggregate-overflow boundary. Drain and
-            // independently check every byte, including the deferred socket.
-            let mut bulk = TransportFixture::with_capacity(2 * 1024 * 1024);
-            let address = bulk.proxy.listener.local_addr().unwrap();
-            let mut clients = Vec::new();
-            for _ in 0..9 {
-                clients.push(TcpStream::connect_timeout(&address, Duration::from_secs(5)).unwrap());
-                // The real listener has backlog one. Accept each completed
-                // connect before creating the next; all nine remain ready
-                // together for the unchanged aggregate-overflow oracle.
-                bulk.proxy.accept_connections();
+        // Nine ready large sockets and an already full real SPSC ring
+        // reproduce the former aggregate-overflow boundary. Drain and
+        // independently check every byte, including the deferred socket.
+        let mut bulk = TransportFixture::with_capacity(2 * 1024 * 1024);
+        let address = bulk.proxy.listener.local_addr().unwrap();
+        let mut clients = Vec::new();
+        for _ in 0..9 {
+            clients.push(TcpStream::connect_timeout(&address, Duration::from_secs(5)).unwrap());
+            // The real listener has backlog one. Accept each completed
+            // connect before creating the next; all nine remain ready
+            // together for the unchanged aggregate-overflow oracle.
+            bulk.proxy.accept_connections();
+        }
+        let accepted = bulk.messages(9);
+        assert!(accepted
+            .iter()
+            .all(|m| channel::decode_channel_msg(m).unwrap().0 == ChannelMsgType::TcpNew));
+        for conn in bulk.proxy.connections.values() {
+            let stream = conn.stream.tcp().unwrap();
+            socket2::SockRef::from(stream)
+                .set_recv_buffer_size(2 * 1024 * 1024)
+                .unwrap();
+        }
+        let ids: Vec<_> = accepted
+            .iter()
+            .map(|m| channel::decode_channel_msg(m).unwrap().1)
+            .collect();
+        for (index, client) in clients.iter_mut().enumerate() {
+            client
+                .set_write_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            client
+                .write_all(&vec![index as u8 + 1; 1024 * 1024])
+                .unwrap();
+        }
+        let filler = channel::encode_tcp_data(0, &[0; 1000]);
+        while bulk.proxy.data_tx.try_send(&filler).is_ok() {}
+        let mut buffer = vec![0; TCP_READ_BUF];
+        assert!(bulk.proxy.read_sockets(&mut buffer));
+        assert!(!bulk.proxy.shutdown.load(Ordering::Acquire));
+        assert!(bulk.proxy.pending_to_enclave_bytes <= MAX_PENDING_TO_ENCLAVE);
+        let mut counts = HashMap::<u32, usize>::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while counts.values().sum::<usize>() < 9 * 1024 * 1024 {
+            while let Some(message) = bulk.from_host.try_recv() {
+                let (kind, id, bytes) = channel::decode_channel_msg(&message).unwrap();
+                if id == 0 {
+                    continue;
+                }
+                assert_eq!(kind, ChannelMsgType::TcpData);
+                let index = ids.iter().position(|candidate| *candidate == id).unwrap();
+                assert!(bytes.iter().all(|byte| *byte == index as u8 + 1));
+                *counts.entry(id).or_default() += bytes.len();
             }
-            let accepted = bulk.messages(9);
-            assert!(accepted
-                .iter()
-                .all(|m| channel::decode_channel_msg(m).unwrap().0 == ChannelMsgType::TcpNew));
-            for conn in bulk.proxy.connections.values() {
-                let stream = conn.stream.tcp().unwrap();
-                socket2::SockRef::from(stream)
-                    .set_recv_buffer_size(2 * 1024 * 1024)
-                    .unwrap();
+            bulk.proxy.flush_pending_to_enclave();
+            if bulk.proxy.pending_to_enclave.is_empty() {
+                bulk.proxy.read_sockets(&mut buffer);
             }
-            let ids: Vec<_> = accepted
-                .iter()
-                .map(|m| channel::decode_channel_msg(m).unwrap().1)
-                .collect();
-            for (index, client) in clients.iter_mut().enumerate() {
-                client
-                    .set_write_timeout(Some(Duration::from_secs(5)))
-                    .unwrap();
-                client
-                    .write_all(&vec![index as u8 + 1; 1024 * 1024])
-                    .unwrap();
-            }
-            let filler = channel::encode_tcp_data(0, &[0; 1000]);
-            while bulk.proxy.data_tx.try_send(&filler).is_ok() {}
-            let mut buffer = vec![0; TCP_READ_BUF];
-            assert!(bulk.proxy.read_sockets(&mut buffer));
             assert!(!bulk.proxy.shutdown.load(Ordering::Acquire));
             assert!(bulk.proxy.pending_to_enclave_bytes <= MAX_PENDING_TO_ENCLAVE);
-            let mut counts = HashMap::<u32, usize>::new();
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while counts.values().sum::<usize>() < 9 * 1024 * 1024 {
-                while let Some(message) = bulk.from_host.try_recv() {
-                    let (kind, id, bytes) = channel::decode_channel_msg(&message).unwrap();
-                    if id == 0 {
-                        continue;
-                    }
-                    assert_eq!(kind, ChannelMsgType::TcpData);
-                    let index = ids.iter().position(|candidate| *candidate == id).unwrap();
-                    assert!(bytes.iter().all(|byte| *byte == index as u8 + 1));
-                    *counts.entry(id).or_default() += bytes.len();
-                }
-                bulk.proxy.flush_pending_to_enclave();
-                if bulk.proxy.pending_to_enclave.is_empty() {
-                    bulk.proxy.read_sockets(&mut buffer);
-                }
-                assert!(!bulk.proxy.shutdown.load(Ordering::Acquire));
-                assert!(bulk.proxy.pending_to_enclave_bytes <= MAX_PENDING_TO_ENCLAVE);
-                assert!(Instant::now() < deadline, "large sockets must all progress");
-                std::thread::yield_now();
-            }
-            assert_eq!(counts.len(), 9);
-            assert!(counts.values().all(|count| *count == 1024 * 1024));
+            assert!(Instant::now() < deadline, "large sockets must all progress");
+            std::thread::yield_now();
         }
+        assert_eq!(counts.len(), 9);
+        assert!(counts.values().all(|count| *count == 1024 * 1024));
     }
 
     #[test]
