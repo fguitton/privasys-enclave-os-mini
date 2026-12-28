@@ -145,6 +145,15 @@ def working_directory(manifest, owned):
 def command_arguments(arguments, manifest, host):
     boundary = arguments.index('--') if '--' in arguments else len(arguments)
     front, tail = list(arguments[:boundary]), list(arguments[boundary:])
+    # Explicit project source configuration takes precedence over the Cargo
+    # working directory. Keep its flags, but never let it hide the standard
+    # library crates in the verified native vendor directory.
+    if any(value == '--config' or value.startswith('--config=') for value in front):
+        receipt = Path(os.environ['HONEST_BTREE_SOURCE_RECEIPT'])
+        vendor = receipt.parent / 'vendor'
+        if not vendor.is_absolute() or vendor.resolve(strict=True) != vendor or not vendor.is_dir():
+            raise ValueError('native Cargo vendor directory is missing or redirected')
+        front += ['--config', 'source.vendored-sources.directory=' + json.dumps(str(vendor))]
     if not any(value == '--manifest-path' or value.startswith('--manifest-path=') for value in front):
         front += ['--manifest-path', str(manifest)]
     targets = [front[index + 1] for index, value in enumerate(front[:-1]) if value == '--target']
