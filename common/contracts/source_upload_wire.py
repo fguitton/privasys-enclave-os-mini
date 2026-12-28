@@ -18,13 +18,11 @@ require_supported_python()
 
 CONTRACT_PATH = Path(__file__).with_name('source-upload-wire-v1.json')
 SCALARS = ('source_aead_tag_bytes', 'batch_item_prefix_bytes')
-LAYOUTS = ('frame', 'batch', 'peer', 'single_peer', 'push')
+LAYOUTS = ('frame', 'batch', 'single_peer')
 FIELD_NAMES = {
     'frame': ('magic', 'ticket', 'session', 'ordinal', 'offset', 'page_length', 'data_length'),
     'batch': ('magic', 'count'),
-    'peer': ('magic', 'expected', 'ticket', 'session', 'manifest_length'),
     'single_peer': ('magic', 'expected', 'manifest_length'),
-    'push': ('magic', 'expected', 'manifest_length', 'count'),
 }
 
 def load_contract():
@@ -100,7 +98,7 @@ def load_producer_geometry(path):
     if (result['STAGED_GROUP_FRAMES'] > result['STAGED_OPEN_SLOTS']
             or result['STAGED_OPEN_SLOTS'] > 255):
         raise ValueError('staged group exceeds signed Open field or slots')
-    width = result['PEER_MANIFEST_LENGTH_END'] - result['PEER_MANIFEST_LENGTH_START']
+    width = result['SINGLE_PEER_MANIFEST_LENGTH_END'] - result['SINGLE_PEER_MANIFEST_LENGTH_START']
     if result['MAXIMUM_MANIFEST_BYTES'] >= 1 << (8 * width):
         raise ValueError('producer manifest exceeds wire length field')
     if result['DEFAULT_PLAINTEXT_BYTES'] > result['LARGEST_PLAINTEXT_BYTES']:
@@ -111,8 +109,8 @@ def load_producer_geometry(path):
             raise ValueError('producer frame overflow')
         result[profile+'_FRAME_ITEM_BYTES'] = item
     group = result['BATCH_HEADER_BYTES'] + result['STAGED_GROUP_FRAMES'] * result['LARGEST_FRAME_ITEM_BYTES']
-    if group + result['PEER_HEADER_BYTES'] + result['MAXIMUM_MANIFEST_BYTES'] > 2**31-1:
-        raise ValueError('staged peer body overflow')
+    if group > 2**31-1:
+        raise ValueError('staged group overflow')
     result['STAGED_GROUP_BODY_BYTES'] = group
     return result
 

@@ -41,28 +41,6 @@
       4
     ]
   ],
-  "peer_fields": [
-    [
-      "magic",
-      8
-    ],
-    [
-      "expected",
-      32
-    ],
-    [
-      "ticket",
-      32
-    ],
-    [
-      "session",
-      32
-    ],
-    [
-      "manifest_length",
-      2
-    ]
-  ],
   "single_peer_fields": [
     [
       "magic",
@@ -75,24 +53,6 @@
     [
       "manifest_length",
       2
-    ]
-  ],
-  "push_fields": [
-    [
-      "magic",
-      8
-    ],
-    [
-      "expected",
-      32
-    ],
-    [
-      "manifest_length",
-      2
-    ],
-    [
-      "count",
-      1
     ]
   ],
   "source_aead_tag_bytes": 16,
