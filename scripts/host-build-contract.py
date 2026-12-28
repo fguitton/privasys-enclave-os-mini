@@ -146,14 +146,14 @@ def self_test():
     with tempfile.TemporaryDirectory(prefix='host-contract-guard-') as tmp:
         root = Path(tmp)
         cargo = root / 'Cargo.toml'
-        cargo.write_text('[features] # actual owner\ndefault = ["alias"]\nalias = ["stream-read-credit"]\nstream-read-credit = []\nfuture = []\n')
+        cargo.write_text('[features] # actual owner\ndefault = ["alias"]\nalias = ["sample-capability"]\nsample-capability = []\nfuture = []\n')
         xml = root / 'enclave.xml'
         xml.write_text('<EnclaveConfiguration><DisableDebug>1</DisableDebug></EnclaveConfiguration>')
-        args = SimpleNamespace(manifest=cargo, features='', required='stream-read-credit',
+        args = SimpleNamespace(manifest=cargo, features='', required='sample-capability',
                                enclave_manifest=None, enclave_features='', enclave_config=xml,
                                release_debug_assertions='false', build_type='Release', sgx_mode='HW')
         baseline = declaration(args)
-        assert baseline['features'] == ['alias', 'default', 'stream-read-credit']
+        assert baseline['features'] == ['alias', 'default', 'sample-capability']
         args.features = 'future'
         assert 'future' in declaration(args)['features']
         args.features = ''
@@ -164,12 +164,12 @@ def self_test():
             setattr(args, field, value)
             reject(lambda: declaration(args))
             setattr(args, field, original)
-        cargo.write_text('[features]\nstream-read-credit = []\n')
+        cargo.write_text('[features]\nsample-capability = []\n')
         reject(lambda: declaration(args))
-        cargo.write_text('[features]\nstream-read-credit = []\nstream_read_credit = []\n')
-        args.features = 'stream-read-credit'
+        cargo.write_text('[features]\nsample-capability = []\nsample_capability = []\n')
+        args.features = 'sample-capability'
         reject(lambda: declaration(args))
-        cargo.write_text('[features]\nstream-read-credit = []\n')
+        cargo.write_text('[features]\nsample-capability = []\n')
         for text in ['<E/>', '<E><DisableDebug>2</DisableDebug></E>',
                      '<E><DisableDebug>1</DisableDebug><DisableDebug>0</DisableDebug></E>']:
             xml.write_text(text)
@@ -177,8 +177,8 @@ def self_test():
         observed = {key: baseline[key] for key in ['schema_version', 'features', 'debug_assertions', 'sgx_mode']}
         validate_actual(baseline, observed)
         for field, value in [('schema_version', 2), ('schema_version', True),
-                             ('features', []), ('features', ['alias', 'default', 'stream-read-credit', 'future']),
-                             ('features', ['alias', 'default', 'stream-read-credit', 'stream-read-credit']),
+                             ('features', []), ('features', ['alias', 'default', 'sample-capability', 'future']),
+                             ('features', ['alias', 'default', 'sample-capability', 'sample-capability']),
                              ('debug_assertions', True), ('debug_assertions', 0),
                              ('sgx_mode', 'SIM')]:
             wrong = dict(observed)

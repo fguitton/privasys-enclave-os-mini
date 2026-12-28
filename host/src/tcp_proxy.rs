@@ -38,10 +38,7 @@ use log::{debug, error, info, warn};
 /// has a 2 MiB pending-input cap and a 1 MiB channel-message ceiling. Coalesce
 /// socket bytes into 256 KiB channel messages to reduce enclave dispatches while
 /// keeping a bounded round for other sockets and control traffic.
-#[cfg(feature = "stream-read-credit")]
 const TCP_READ_BUF: usize = 256 * 1024;
-#[cfg(not(feature = "stream-read-credit"))]
-const TCP_READ_BUF: usize = 32_768;
 /// Per-connection cap for enclave-produced TLS ciphertext awaiting a writable
 /// socket. Exceeding it closes only that connection.
 const MAX_PENDING_WRITE: usize = 2 * 1024 * 1024;
@@ -230,7 +227,6 @@ pub struct TcpProxy {
     peer_listener: Option<TcpListener>,
     /// Active connections: conn_id → state.
     connections: HashMap<u32, ConnState>,
-    #[cfg(feature = "stream-read-credit")]
     read_cursor: Option<u32>,
     /// Outbound connects in progress: conn_id → pending state.
     pending_connects: HashMap<u32, PendingConn>,
@@ -336,7 +332,6 @@ impl TcpProxy {
             local_control_listener,
             local_control_path,
             connections: HashMap::new(),
-            #[cfg(feature = "stream-read-credit")]
             read_cursor: None,
             pending_connects: HashMap::new(),
             next_conn_id: 1,
@@ -522,14 +517,12 @@ impl TcpProxy {
                 self.connections.len() + 1
             );
 
-            let generation = if cfg!(feature = "stream-read-credit") {
+            let generation = {
                 let Some(value) = self.next_read_generation.checked_add(1) else {
                     continue;
                 };
                 self.next_read_generation = value;
                 value
-            } else {
-                0
             };
             // Send TcpNew to enclave
             let msg = channel::encode_tcp_new(conn_id, &peer_addr);
@@ -790,7 +783,6 @@ impl TcpProxy {
 
     /// Read from all TCP sockets and forward to enclave. Returns true if
     /// any data was read.
-    #[cfg(feature = "stream-read-credit")]
     fn read_sockets(&mut self, buf: &mut [u8]) -> bool {
         if buf.is_empty() {
             return false;
@@ -856,55 +848,6 @@ impl TcpProxy {
         did_work
     }
 
-    #[cfg(not(feature = "stream-read-credit"))]
-    fn read_sockets(&mut self, buf: &mut [u8]) -> bool {
-        let mut did_work = false;
-        let mut to_close = Vec::new();
-        let mut to_enclave = Vec::new();
-
-        for (&conn_id, conn) in self.connections.iter_mut() {
-            if matches!(conn.origin, ConnectionOrigin::OutboundConnecting { .. }) {
-                continue;
-            }
-            if conn.read_control.is_some_and(|(_, paused)| paused) {
-                if conn.stream.disconnected_ready() {
-                    to_close.push(conn_id);
-                }
-                continue;
-            }
-            match conn.stream.read(buf) {
-                Ok(0) => {
-                    // Peer closed connection
-                    debug!("Peer closed conn_id={}", conn_id);
-                    to_close.push(conn_id);
-                }
-                Ok(n) => {
-                    to_enclave.push(channel::encode_tcp_data(conn_id, &buf[..n]));
-                    conn.last_activity = Instant::now();
-                    did_work = true;
-                }
-                Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    // No data available — normal for non-blocking
-                }
-                Err(e) => {
-                    warn!("Read error on conn_id={}: {}", conn_id, e);
-                    to_close.push(conn_id);
-                }
-            }
-        }
-
-        // Close connections and notify enclave
-        for conn_id in to_close {
-            self.connections.remove(&conn_id);
-            to_enclave.push(channel::encode_tcp_close(conn_id));
-            did_work = true;
-        }
-        for message in to_enclave {
-            self.send_to_enclave(message);
-        }
-
-        did_work
-    }
 
     /// Force-close any connection that has been idle for longer than
     /// `IDLE_TIMEOUT`. Belt-and-braces to TCP keepalive: catches stalled
@@ -1828,11 +1771,6 @@ mod tests {
                 while let Some(message) = fixture.from_host.try_recv() {
                     let (kind, id, payload) = channel::decode_channel_msg(&message).unwrap();
                     if kind == ChannelMsgType::TcpReadIdentity {
-                        assert!(crate::build_contract::compiled()["features"]
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .any(|feature| feature == "stream-read-credit"));
                         let generation = channel::decode_tcp_read_identity(payload).unwrap();
                         assert_ne!(generation, 0);
                         assert_eq!(
@@ -1872,11 +1810,7 @@ mod tests {
         assert_eq!(fixture.proxy.connections.len(), sockets.len());
         assert_eq!(
             read_identities.len(),
-            if cfg!(feature = "stream-read-credit") {
-                sockets.len()
-            } else {
-                0
-            }
+            sockets.len()
         );
     }
 
@@ -1916,7 +1850,6 @@ mod tests {
         assert!(fixture.proxy.shutdown.load(Ordering::Acquire));
         assert!(fixture.proxy.pending_to_enclave_bytes <= MAX_PENDING_TO_ENCLAVE);
 
-        #[cfg(feature = "stream-read-credit")]
         {
             // Nine ready large sockets and an already full real SPSC ring
             // reproduce the former aggregate-overflow boundary. Drain and
@@ -2035,7 +1968,6 @@ mod tests {
     #[test]
     fn enclave_close_drains_buffered_ciphertext_before_socket_close() {
         crate::build_contract::check();
-        #[cfg(feature = "stream-read-credit")]
         read_pause_rearm_isolated_and_revision_bound();
         // Frequent small writes grant only their actual cumulative byte count.
         // Crossing the quantum makes progress without any timer or close;
@@ -2135,7 +2067,6 @@ mod tests {
         );
         drop(connecting_client);
     }
-    #[cfg(feature = "stream-read-credit")]
     fn read_pause_rearm_isolated_and_revision_bound() {
         let mut fixture = TransportFixture::new();
         let mut held = TcpStream::connect(fixture.proxy.listener.local_addr().unwrap()).unwrap();

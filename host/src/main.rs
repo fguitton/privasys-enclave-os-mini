@@ -23,8 +23,6 @@ mod net;
 #[cfg(target_os = "linux")]
 mod ocall_alignment;
 mod ocall_impl;
-#[cfg(feature = "diagnostic-worker-storage-rpc")]
-mod storage_rpc_profile;
 mod tcp_proxy;
 
 use anyhow::Result;

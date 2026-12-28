@@ -85,8 +85,6 @@ pub struct RpcDispatcher {
     /// Shutdown flag.
     shutdown: Arc<AtomicBool>,
     wake: Arc<DispatcherWake>,
-    #[cfg(feature = "diagnostic-worker-storage-rpc")]
-    storage_profile: std::sync::Mutex<crate::storage_rpc_profile::Profile>,
 }
 
 impl RpcDispatcher {
@@ -103,8 +101,6 @@ impl RpcDispatcher {
         wake: Arc<DispatcherWake>,
     ) -> Self {
         Self {
-            #[cfg(feature = "diagnostic-worker-storage-rpc")]
-            storage_profile: std::sync::Mutex::new(crate::storage_rpc_profile::Profile::new()),
             role,
             request_rx,
             response_tx,
@@ -136,29 +132,11 @@ impl RpcDispatcher {
             }
         }
 
-        #[cfg(feature = "diagnostic-worker-storage-rpc")]
-        if self.role == RpcRole::Execution {
-            let (_, tail) = self.response_tx.diagnostic_positions();
-            let mut profile = self
-                .storage_profile
-                .lock()
-                .unwrap_or_else(|x| x.into_inner());
-            profile.observe(tail, "shutdown");
-            profile.report();
-        }
         info!("{} RPC dispatcher stopped", role_name(self.role));
     }
 
     /// Dispatch a single RPC request message.
     fn dispatch(&self, raw_msg: &[u8]) {
-        #[cfg(feature = "diagnostic-worker-storage-rpc")]
-        if self.role == RpcRole::Execution {
-            let (_, tail) = self.response_tx.diagnostic_positions();
-            self.storage_profile
-                .lock()
-                .unwrap_or_else(|x| x.into_inner())
-                .observe(tail, "next-request");
-        }
         if rpc::has_honest_rpc_magic(raw_msg) {
             self.dispatch_honest(raw_msg);
         } else {
@@ -188,16 +166,6 @@ impl RpcDispatcher {
             identity.method,
             request.payload.len()
         );
-        #[cfg(feature = "diagnostic-worker-storage-rpc")]
-        let diagnostic = (identity.role == RpcRole::Execution
-            && self.role == RpcRole::Execution
-            && identity.method == RpcMethod::WorkerStorage)
-            .then(|| {
-                self.storage_profile
-                    .lock()
-                    .unwrap_or_else(|x| x.into_inner())
-                    .start()
-            });
         let (status, payload) = if identity.role != self.role
             || !rpc::honest_role_allows_method(self.role, identity.method)
         {
@@ -215,37 +183,8 @@ impl RpcDispatcher {
                 self.dispatch_method(identity.method, request.payload)
             }
         };
-        #[cfg(feature = "diagnostic-worker-storage-rpc")]
-        let handler = diagnostic.map(|start| {
-            self.storage_profile
-                .lock()
-                .unwrap_or_else(|x| x.into_inner())
-                .handler_done(start)
-        });
-        #[cfg(feature = "diagnostic-worker-storage-rpc")]
-        let publish = handler.map(|_| std::time::Instant::now());
         let published = self.try_send_honest_response(identity, status, &payload);
-        #[cfg(not(feature = "diagnostic-worker-storage-rpc"))]
         let _ = published;
-        #[cfg(feature = "diagnostic-worker-storage-rpc")]
-        if let (Some(handler), Some(publish)) = (handler, publish) {
-            let (end, tail) = self.response_tx.diagnostic_positions();
-            self.storage_profile
-                .lock()
-                .unwrap_or_else(|x| x.into_inner())
-                .record(crate::storage_rpc_profile::Sample {
-                    identity,
-                    kind: request.payload.first().copied().unwrap_or(255),
-                    request: raw_msg.len(),
-                    response: payload.len(),
-                    status,
-                    handler,
-                    publish,
-                    end,
-                    tail,
-                    ok: published,
-                });
-        }
     }
 
     fn try_send_honest_response(
@@ -1363,12 +1302,5 @@ mod tests {
         println!(
             "WORKER-STORAGE-HOST: actual framed accepted-data put/durable/get; BFT/scratch/catalogue refusals; control-only durable policy PASS"
         );
-        #[cfg(feature = "diagnostic-worker-storage-rpc")]
-        {
-            let (_, tail) = dispatcher.response_tx.diagnostic_positions();
-            let mut profile = dispatcher.storage_profile.lock().unwrap();
-            profile.observe(tail, "next-request");
-            profile.check();
-        }
     }
 }

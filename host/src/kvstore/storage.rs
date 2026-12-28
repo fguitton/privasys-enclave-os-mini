@@ -24,7 +24,6 @@ pub fn cf_opts() -> Options {
                                        // Values and keys are already encrypted. Compression spends CPU and
                                        // scratch memory on incompressible ciphertext; existing SST files remain
                                        // readable and write/WAL durability semantics are unchanged.
-    #[cfg(feature = "stream-read-credit")]
     opts.set_compression_type(rocksdb::DBCompressionType::None);
     opts.add_compact_on_deletion_collector_factory(DELETION_WINDOW, DELETION_TRIGGER, 0.0);
     opts

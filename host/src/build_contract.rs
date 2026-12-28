@@ -10,14 +10,6 @@ pub(crate) fn compiled() -> serde_json::Value {
 #[cfg(test)]
 pub(crate) fn check() {
     let value = compiled();
-    assert_eq!(
-        value["features"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v == "stream-read-credit"),
-        cfg!(feature = "stream-read-credit")
-    );
     assert_eq!(value["debug_assertions"], cfg!(debug_assertions));
     assert_eq!(
         value["sgx_mode"],

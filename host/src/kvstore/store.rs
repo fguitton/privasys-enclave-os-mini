@@ -164,15 +164,11 @@ pub fn init(path: &str) -> Result<()> {
 
 /// Get a lock on the shared store.
 fn store() -> std::sync::MutexGuard<'static, Store> {
-    #[cfg(feature = "diagnostic-worker-storage-rpc")]
-    let diagnostic = crate::storage_rpc_profile::lock_start();
     let guard = STORE
         .get()
         .expect("KV store not initialised")
         .lock()
         .expect("KV store lock poisoned");
-    #[cfg(feature = "diagnostic-worker-storage-rpc")]
-    crate::storage_rpc_profile::lock_finish(diagnostic);
     guard
 }
 
