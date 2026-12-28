@@ -117,7 +117,6 @@ impl ClientCertVerifier for AttestedClientAuth {
         )
     }
 
-    #[cfg(honest_retained_provider)]
     fn supported_verify_schemes(
         &self,
         visit: &mut dyn FnMut(SignatureScheme) -> Result<(), Error>,
@@ -126,12 +125,6 @@ impl ClientCertVerifier for AttestedClientAuth {
             visit(*scheme)?;
         }
         Ok(())
-    }
-    #[cfg(not(honest_retained_provider))]
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.provider
-            .signature_verification_algorithms
-            .supported_schemes()
     }
 }
 
@@ -147,17 +140,12 @@ mod tests {
     struct UncheckedIdentity(Arc<CertifiedKey>);
 
     impl ResolvesClientCert for UncheckedIdentity {
-        #[cfg(honest_retained_provider)]
         fn resolve(
             &self,
             _: &[&[u8]],
             _: &[SignatureScheme],
         ) -> Result<Option<Arc<CertifiedKey>>, Error> {
             Ok(Some(self.0.clone()))
-        }
-        #[cfg(not(honest_retained_provider))]
-        fn resolve(&self, _: &[&[u8]], _: &[SignatureScheme]) -> Option<Arc<CertifiedKey>> {
-            Some(self.0.clone())
         }
         fn has_certs(&self) -> bool {
             true

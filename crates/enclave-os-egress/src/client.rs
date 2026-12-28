@@ -588,21 +588,12 @@ impl IdentityClientAuth {
     }
 }
 impl ResolvesClientCert for IdentityClientAuth {
-    #[cfg(honest_retained_provider)]
     fn resolve(
         &self,
         _root_hint_subjects: &[&[u8]],
         _sigschemes: &[SignatureScheme],
     ) -> Result<Option<Arc<CertifiedKey>>, rustls::Error> {
         self.resolve_current().map_err(Into::into)
-    }
-    #[cfg(not(honest_retained_provider))]
-    fn resolve(
-        &self,
-        _root_hint_subjects: &[&[u8]],
-        _sigschemes: &[SignatureScheme],
-    ) -> Option<Arc<CertifiedKey>> {
-        self.resolve_current().ok().flatten()
     }
     fn has_certs(&self) -> bool {
         true
@@ -761,7 +752,6 @@ impl ServerCertVerifier for AttestedRaTlsVerifier {
         )
     }
 
-    #[cfg(honest_retained_provider)]
     fn supported_verify_schemes(
         &self,
         visit: &mut dyn FnMut(SignatureScheme) -> Result<(), Error>,
@@ -770,12 +760,6 @@ impl ServerCertVerifier for AttestedRaTlsVerifier {
             visit(*scheme)?;
         }
         Ok(())
-    }
-    #[cfg(not(honest_retained_provider))]
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.provider
-            .signature_verification_algorithms
-            .supported_schemes()
     }
 }
 
@@ -834,16 +818,11 @@ impl ServerCertVerifier for RaTlsVerifier {
         self.inner.verify_tls13_signature(message, cert, dss)
     }
 
-    #[cfg(honest_retained_provider)]
     fn supported_verify_schemes(
         &self,
         visit: &mut dyn FnMut(SignatureScheme) -> Result<(), Error>,
     ) -> Result<(), Error> {
         self.inner.supported_verify_schemes(visit)
-    }
-    #[cfg(not(honest_retained_provider))]
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.inner.supported_verify_schemes()
     }
 }
 

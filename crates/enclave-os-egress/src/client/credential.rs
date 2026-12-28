@@ -12,7 +12,6 @@ pub enum ClientCredentialError {
     Allocation,
     Signing,
 }
-#[cfg(honest_retained_provider)]
 impl From<ClientCredentialError> for rustls::Error {
     fn from(error: ClientCredentialError) -> Self {
         match error {
