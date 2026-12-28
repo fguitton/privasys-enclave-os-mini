@@ -73,6 +73,7 @@ pub(super) fn check_synchronous_ownership() {
     check_completion_wait();
     check_rejected_wait();
     check_worker_storage_reservation();
+    check_repair_checkpoint_isolation();
     check_ready_recheck();
 }
 
@@ -372,6 +373,111 @@ fn check_worker_storage_reservation() {
     let excessive = vec![(b"k".as_slice(), b"v".as_slice()); MAX_WORKER_STORAGE_BATCH_RECORDS + 1];
     assert!(encode_worker_storage_put_batch(b"t", &excessive).is_none());
     println!("WORKER-STORAGE-RPC: actual framedtoken/role/size/nestedBusy/releasednetworkreservation PASS");
+}
+
+fn check_repair_checkpoint_isolation() {
+    use client::PolledExecutionRpcError as Failure;
+    use WorkerStorageOperation as Op;
+
+    let table = b"honest.accepted-artifact-chunks-v1";
+    let mut key = b"honest/retained-data/v1/".to_vec();
+    key.extend_from_slice(&[7; 32]);
+    key.extend_from_slice(b"checkpoint");
+    let value = b"sealed checkpoint";
+    let durable = encode_durable_kv_put_req(table, &key, value).unwrap();
+    let (tx, host_rx) = queue();
+    let (host_tx, rx) = queue();
+    let worker = client::RpcClient::new(tx, rx);
+    let submit = |op, bytes: &[u8]| {
+        let pending = worker.try_execution_storage(3, 8, op, bytes).unwrap();
+        let message = receive(&host_rx);
+        let request = decode_honest_request(&message).unwrap();
+        assert_eq!(request.identity.method, RpcMethod::WorkerStorage);
+        assert_eq!(
+            decode_worker_storage_request(request.payload),
+            Some((op, bytes))
+        );
+        (pending, request.identity)
+    };
+    let reply = |identity, status, body: &[u8]| {
+        host_tx
+            .send_bounded(&encode_honest_response(identity, status, body).unwrap())
+            .unwrap();
+    };
+
+    // Unlike check_synchronous_pair(true), the checkpoint here holds only
+    // the execution endpoint. There is no host store in this queue test.
+    let (pending, id) = submit(Op::DurablePut, &durable);
+    assert!(worker.poll_execution_rpc(&pending).unwrap().is_none());
+    assert!(matches!(
+        worker.try_execution_storage(3, 8, Op::DurablePut, &durable),
+        Err(Failure::Busy)
+    ));
+    assert!(matches!(
+        worker.try_execution_net_close(3, 8, 9),
+        Err(Failure::Busy)
+    ));
+    assert!(host_rx.try_recv().is_none());
+    let (control_tx, journal_rx) = queue();
+    let (journal_tx, control_rx) = queue();
+    let journal = std::thread::spawn(move || {
+        let control = client::RpcClient::new(control_tx, control_rx);
+        control.kv_put_durable(b"honest.bft-runtime", b"journal", b"sealed")
+    });
+    let message = receive(&journal_rx);
+    let (journal_id, method, _) = decode_request(&message).unwrap();
+    assert_eq!(method, RpcMethod::KvPutDurable);
+    journal_tx
+        .send_bounded(&encode_response(journal_id, 0, &[]))
+        .unwrap();
+    assert_eq!(journal.join().unwrap(), Ok(()));
+    assert!(worker.poll_execution_rpc(&pending).unwrap().is_none());
+    reply(id, 0, &[]);
+    let completed = worker.poll_execution_rpc(&pending).unwrap().unwrap();
+    assert_eq!(completed.status(), 0);
+    assert!(completed.payload().is_empty());
+
+    for (op, bytes) in [
+        (Op::Put, encode_kv_put_req(table, &key, value)),
+        (
+            Op::PutBatch,
+            encode_worker_storage_put_batch(table, &[(&key, value)]).unwrap(),
+        ),
+        (Op::Delete, encode_kv_delete_req(table, &key)),
+        (Op::DurablePut, durable.clone()),
+    ] {
+        for status in [0, -5] {
+            let (pending, id) = submit(op, &bytes);
+            reply(id, status, b"unexpected");
+            assert!(matches!(
+                worker.poll_execution_rpc(&pending),
+                Err(Failure::MalformedResponse)
+            ));
+            assert!(matches!(
+                worker.poll_execution_rpc(&pending),
+                Err(Failure::NotPending)
+            ));
+        }
+    }
+    let (pending, id) = submit(Op::DurablePut, &durable);
+    reply(id, -5, &[]);
+    assert_eq!(
+        worker.poll_execution_rpc(&pending).unwrap().unwrap().status(),
+        -5
+    );
+    let (abandoned, old) = submit(Op::DurablePut, &durable);
+    worker.abandon_execution_rpc(abandoned).unwrap();
+    let (next, current) = submit(Op::DurablePut, &durable);
+    assert_ne!(old.operation_id, current.operation_id);
+    reply(old, 0, &[]);
+    assert!(matches!(
+        worker.poll_execution_rpc(&next),
+        Err(Failure::UnexpectedResponse)
+    ));
+    assert!(matches!(
+        worker.poll_execution_rpc(&next),
+        Err(Failure::NotPending)
+    ));
 }
 
 fn check_ready_recheck() {

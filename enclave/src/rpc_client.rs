@@ -143,6 +143,9 @@ impl QeWorking {
 #[derive(Debug)]
 pub struct PendingExecutionRpc {
     identity: HonestRpcIdentity,
+    // WorkerStorage uses one framed method for reads and mutations. Only
+    // the submitting owner knows which reply shape the operation permits.
+    empty_reply: bool,
 }
 
 impl PendingExecutionRpc {
@@ -298,7 +301,10 @@ impl RpcClient {
             return Err(PolledExecutionRpcError::QueueFull);
         }
         notify_host();
-        Ok(PendingExecutionRpc { identity })
+        Ok(PendingExecutionRpc {
+            identity,
+            empty_reply: false,
+        })
     }
 
     /// Try to submit one execution-owned non-blocking connect.
@@ -342,9 +348,21 @@ impl RpcClient {
         operation: rpc::WorkerStorageOperation,
         payload: &[u8],
     ) -> Result<PendingExecutionRpc, PolledExecutionRpcError> {
+        use rpc::WorkerStorageOperation as Op;
+
         let payload = rpc::encode_worker_storage_request(operation, payload)
             .map_err(|_| PolledExecutionRpcError::InvalidRequest)?;
-        self.try_execution_request(node_id, node_generation, RpcMethod::WorkerStorage, &payload)
+        let mut pending = self.try_execution_request(
+            node_id,
+            node_generation,
+            RpcMethod::WorkerStorage,
+            &payload,
+        )?;
+        pending.empty_reply = match operation {
+            Op::Put | Op::DurablePut | Op::PutBatch | Op::Delete => true,
+            Op::Get | Op::GetBatch => false,
+        };
+        Ok(pending)
     }
 
     /// Try to submit one execution-owned bounded receive.
@@ -402,6 +420,9 @@ impl RpcClient {
                     _ => PolledExecutionRpcError::MalformedResponse,
                 }
             })?;
+        if pending.empty_reply && !response.payload.is_empty() {
+            return Err(PolledExecutionRpcError::MalformedResponse);
+        }
         Ok(Some(ExecutionRpcCompletion {
             status: response.status,
             payload: response.payload.to_vec(),
