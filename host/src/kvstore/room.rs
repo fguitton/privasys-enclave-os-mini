@@ -128,6 +128,9 @@ impl Needs {
 
 #[derive(Debug)]
 pub struct Room {
+    // Opening may have to unlink a short or low-space reserve before
+    // RocksDB can take its own LOCK. Serialize that earlier decision too.
+    _owner: fs::File,
     directory: PathBuf,
     needs: Needs,
     reserve_held: bool,
@@ -138,7 +141,11 @@ impl Room {
     /// is no other.
     pub fn open(directory: &Path, needs: Needs) -> Result<Self> {
         fs::create_dir_all(directory)?;
+        let owner = fs::File::open(directory).context("open store directory")?;
+        ensure!(owner.metadata()?.is_dir(), "store path is not a directory");
+        owner.try_lock().context("lock store reserve owner")?;
         let mut room = Self {
+            _owner: owner,
             directory: directory.to_owned(),
             needs,
             reserve_held: false,
@@ -213,7 +220,8 @@ impl Room {
             return Ok(());
         }
         // On a collision neither truncate nor clean up the other file.
-        let file = fs::File::create_new(self.reserve_path()).context("creating the space reserve")?;
+        let file =
+            fs::File::create_new(self.reserve_path()).context("creating the space reserve")?;
         let taken = (|| -> Result<()> {
             let length =
                 libc::off_t::try_from(self.needs.reserve()).map_err(std::io::Error::other)?;
@@ -300,18 +308,30 @@ mod tests {
         let mut room = Room::open(directory.path(), small).unwrap();
         assert!(!room.reserve_held);
         room.take_reserve().unwrap();
+        let path = room.reserve_path();
+        let original = fs::metadata(&path).unwrap();
+        // Different needs would retire the other owner's valid reserve.
+        let other_needs = Needs::with_buffer(128 * 1024);
+        let error = Room::open(directory.path(), other_needs).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<fs::TryLockError>(),
+            Some(fs::TryLockError::WouldBlock)
+        ));
+        let held = fs::metadata(&path).unwrap();
+        assert_eq!((held.dev(), held.ino()), (original.dev(), original.ino()));
+        assert!(Room::backed(&held, small.reserve()).unwrap());
+        drop(room);
         assert!(Room::open(directory.path(), small).unwrap().reserve_held);
         // A reserve cut short by a crash is not a reserve.
         fs::File::options()
             .write(true)
-            .open(room.reserve_path())
+            .open(&path)
             .unwrap()
             .set_len(small.reserve() - 1)
             .unwrap();
         assert!(!Room::open(directory.path(), small).unwrap().reserve_held);
-        assert!(!room.reserve_path().exists());
+        assert!(!path.exists());
 
-        let path = room.reserve_path();
         fs::File::create_new(&path)
             .unwrap()
             .set_len(small.reserve())
@@ -323,13 +343,16 @@ mod tests {
         let other = directory.path().join("other");
         fs::write(&other, b"kept").unwrap();
         std::os::unix::fs::symlink(&other, &path).unwrap();
-        assert!(Room::open(directory.path(), small).is_err());
         assert!(empty.take_reserve().is_err());
+        drop(empty);
+        assert!(Room::open(directory.path(), small).is_err());
         assert!(path.is_symlink());
         fs::remove_file(&path).unwrap();
+        let mut empty = Room::open(directory.path(), small).unwrap();
         fs::hard_link(&other, &path).unwrap();
-        assert!(Room::open(directory.path(), small).is_err());
         assert!(empty.take_reserve().is_err());
+        drop(empty);
+        assert!(Room::open(directory.path(), small).is_err());
         assert_eq!(fs::read(&path).unwrap(), b"kept");
         assert_eq!(fs::read(&other).unwrap(), b"kept");
     }

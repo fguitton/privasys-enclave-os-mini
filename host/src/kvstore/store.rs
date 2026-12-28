@@ -32,6 +32,8 @@ fn table_options(needs: Needs) -> Options {
 
 /// The database and the room it has on its disk.
 struct Store {
+    // Fields drop in declaration order. Keep the directory lock through
+    // RocksDB shutdown, including its last flush and engine LOCK release.
     db: DB,
     room: Room,
     needs: Needs,
@@ -244,7 +246,33 @@ mod tests {
         let table = "honest.bft-control";
         let key = b"sealed-initialization-v1";
         let value = b"opaque-sealed-ciphertext";
-        let mut store = Store::open(directory.path(), SMALL).unwrap();
+        let independent = tempfile::tempdir().unwrap();
+        let alias = independent.path().join("same-store");
+        std::os::unix::fs::symlink(directory.path(), &alias).unwrap();
+        let other_path = independent.path().join("independent-store");
+        let start = std::sync::Barrier::new(3);
+        let open = |path: &Path| {
+            start.wait();
+            Store::open(path, SMALL)
+        };
+        // Hold successful opens until all competitors have returned. The
+        // losing opener must fail before reserve maintenance or DB::open.
+        let (mut store, mut other) = std::thread::scope(|scope| {
+            let first = scope.spawn(|| open(directory.path()));
+            let second = scope.spawn(|| open(&alias));
+            let other = open(&other_path).unwrap();
+            let (winner, refused) = match (first.join().unwrap(), second.join().unwrap()) {
+                (Ok(store), Err(error)) | (Err(error), Ok(store)) => (store, error),
+                _ => panic!("one reserve owner required"),
+            };
+            assert!(matches!(
+                refused.downcast_ref::<std::fs::TryLockError>(),
+                Some(std::fs::TryLockError::WouldBlock)
+            ));
+            (winner, other)
+        });
+        assert!(store.room.reserve_held() && other.room.reserve_held());
+        other.put_durable(table, key, b"independent").unwrap();
         store.put_durable(table, key, value).unwrap();
         assert_eq!(
             storage::get(&store.db, table, key).unwrap(),
@@ -252,6 +280,12 @@ mod tests {
         );
         assert!(store.put_durable("bad/table", key, value).is_err());
         assert!(store.db.cf_handle("bad/table").is_none());
+        drop(other);
+        let other = Store::open(&other_path, SMALL).unwrap();
+        assert_eq!(
+            storage::get(&other.db, table, key).unwrap(),
+            Some(b"independent".to_vec())
+        );
         drop(store);
         let store = Store::open(directory.path(), SMALL).unwrap();
         assert_eq!(
