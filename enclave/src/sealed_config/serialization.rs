@@ -1,27 +1,16 @@
 //! Current sealed-config encoding with an admitted, move-only output buffer.
 use enclave_os_common::allocation::{AllocationLeaseV1, AllocationPoolV1};
 use enclave_os_common::types::AEAD_KEY_SIZE;
-#[cfg(any(
-    test,
-    all(
-        feature = "sgx-sim-attestation",
-        feature = "fallible-allocation-v1",
-        target_vendor = "teaclave"
-    )
-))]
+#[cfg(any(test, all(feature = "sgx-sim-attestation", target_vendor = "teaclave")))]
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-#[cfg(feature = "fallible-allocation-v1")]
 use enclave_os_common::allocation::PoolMapAllocator;
 
 pub(super) const FORMAT_VERSION: u32 = 3;
 const LENGTH_BYTES: usize = core::mem::size_of::<u32>();
 
-#[cfg(feature = "fallible-allocation-v1")]
 type Buffer = Vec<u8, PoolMapAllocator>;
-#[cfg(not(feature = "fallible-allocation-v1"))]
-type Buffer = Vec<u8>;
 
 /// The backing is freed before its separate default-backend credit.
 /// The selected allocator retains its original pool through the buffer itself.
@@ -92,7 +81,6 @@ where
 }
 
 fn required_bytes(length: usize) -> Result<usize, &'static str> {
-    #[cfg(feature = "fallible-allocation-v1")]
     {
         let layout = core::alloc::Layout::array::<u8>(length)
             .map_err(|_| "SealedConfig buffer layout overflow")?;
@@ -105,10 +93,6 @@ fn required_bytes(length: usize) -> Result<usize, &'static str> {
             })
             .map_err(|_| "SealedConfig allocator geometry overflow")
     }
-    #[cfg(not(feature = "fallible-allocation-v1"))]
-    {
-        Ok(length)
-    }
 }
 
 #[cfg(test)]
@@ -118,7 +102,6 @@ pub(super) fn test_raw_overlap_bytes(raw_bytes: usize) -> Result<usize, &'static
         .ok_or("raw and serialized fixture overlap overflow")
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 use super::backing::allocate_buffer;
 
 /// Admit the complete current encoding before creating its output backing.
@@ -135,16 +118,7 @@ where
     let length = encoded_length(certificate, key, entries.clone())?;
     // Resolve the complete actual allocator geometry before its first request.
     let demand = required_bytes(length)?;
-    #[cfg(not(feature = "fallible-allocation-v1"))]
-    let credit = Some(
-        pool.reserve_unpublished(demand)
-            .ok_or("SealedConfig output admission refused")?,
-    );
-    #[cfg(feature = "fallible-allocation-v1")]
     let credit = None;
-    #[cfg(not(feature = "fallible-allocation-v1"))]
-    let mut bytes = Vec::new();
-    #[cfg(feature = "fallible-allocation-v1")]
     let mut bytes = {
         if pool.capacity().saturating_sub(pool.used()) < demand {
             return Err("SealedConfig output admission refused");
@@ -154,10 +128,6 @@ where
             length,
         )?
     };
-    #[cfg(not(feature = "fallible-allocation-v1"))]
-    bytes
-        .try_reserve_exact(length)
-        .map_err(|_| "SealedConfig output backing refused")?;
     if bytes.capacity() != length {
         return Err("SealedConfig output backing geometry changed");
     }
@@ -181,29 +151,14 @@ where
     if let Some(credit) = &output.credit {
         credit.activate_release_notification();
     }
-    #[cfg(feature = "fallible-allocation-v1")]
     output.bytes.allocator().activate_release_notification();
     Ok(output)
 }
 
-#[cfg(any(
-    test,
-    all(
-        feature = "sgx-sim-attestation",
-        feature = "fallible-allocation-v1",
-        target_vendor = "teaclave"
-    )
-))]
+#[cfg(any(test, all(feature = "sgx-sim-attestation", target_vendor = "teaclave")))]
 #[path = "serialization_checks.rs"]
 mod checks;
-#[cfg(any(
-    test,
-    all(
-        feature = "sgx-sim-attestation",
-        feature = "fallible-allocation-v1",
-        target_vendor = "teaclave"
-    )
-))]
+#[cfg(any(test, all(feature = "sgx-sim-attestation", target_vendor = "teaclave")))]
 pub(crate) use checks::check_in;
 
 #[cfg(test)]

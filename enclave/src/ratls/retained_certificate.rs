@@ -14,11 +14,8 @@ impl RetainedCertificate {
             return None;
         }
         owned.extend_from_slice(bytes);
-        #[cfg(feature = "fallible-allocation-v1")]
         let retained = reservation.try_finish(owned).ok()?;
         // Default metadata construction remains infallible with both layouts paid.
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let retained = reservation.finish(owned);
         Some(Self(retained))
     }
     pub(crate) fn bytes(&self) -> &[u8] {

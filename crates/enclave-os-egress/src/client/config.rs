@@ -2,15 +2,12 @@
 //! layouts are admitted before their fallible constructors; the inline owner
 //! outlives the connection and every private resolver/config alias.
 use super::*;
-#[cfg(feature = "fallible-allocation-v1")]
 use core::alloc::Layout;
 use enclave_os_common::allocation::{AllocationLeaseV1, AllocationPoolV1};
 
-#[cfg(feature = "fallible-allocation-v1")]
 use enclave_os_common::allocation::{shared_allocation_bytes, shared_allocation_bytes_for_layout};
 type Pool = Arc<AllocationPoolV1>;
 const ATTESTED_PROTOCOLS: &[&[u8]] = &[b"honest-local-control/1"];
-#[cfg(feature = "fallible-allocation-v1")]
 const REFUSED: &str = "TLS config allocation refused";
 
 pub(crate) struct RetainedClientConfig {
@@ -20,7 +17,7 @@ pub(crate) struct RetainedClientConfig {
     // All config/resolver aliases precede credit. The caller keeps this owner
     // after its connection field; no owned config Arc is publicly exposed.
     credit: Option<AllocationLeaseV1>,
-    #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+    #[cfg(target_vendor = "teaclave")]
     origin: Option<enclave_os_common::allocation::LoanAllocator>,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -53,25 +50,18 @@ impl RetainedClientConfig {
         if let Some(credit) = &self.credit {
             credit.activate_release_notification();
         }
-        #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+        #[cfg(target_vendor = "teaclave")]
         if let Some(origin) = &self.origin {
             origin.activate_release_notification();
         }
     }
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 fn try_arc<T>(value: T) -> Result<Arc<T>, &'static str> {
-    #[cfg(feature = "fallible-allocation-v1")]
     {
         Arc::try_new(value).map_err(|_| REFUSED)
     }
-    #[cfg(not(feature = "fallible-allocation-v1"))]
-    {
-        Ok(Arc::new(value))
-    }
 }
-#[cfg(feature = "fallible-allocation-v1")]
 fn copy<T: Copy>(source: &[T]) -> Result<Vec<T>, &'static str> {
     let mut target = Vec::new();
     target
@@ -83,19 +73,16 @@ fn copy<T: Copy>(source: &[T]) -> Result<Vec<T>, &'static str> {
     target.extend_from_slice(source);
     Ok(target)
 }
-#[cfg(feature = "fallible-allocation-v1")]
 fn text(source: &str) -> Result<String, &'static str> {
     // The input was already a valid String; this moves its exact copied Vec.
     String::from_utf8(copy(source.as_bytes())?).map_err(|_| REFUSED)
 }
-#[cfg(feature = "fallible-allocation-v1")]
 fn identity_bytes(identity: &ClientCertIdentity) -> Option<usize> {
     identity
         .code_hash
         .len()
         .checked_add(identity.app_id.as_ref().map_or(0, Vec::len))
 }
-#[cfg(feature = "fallible-allocation-v1")]
 fn clone_identity(identity: &ClientCertIdentity) -> Result<ClientCertIdentity, &'static str> {
     Ok(ClientCertIdentity {
         code_hash: copy(&identity.code_hash)?,
@@ -106,14 +93,12 @@ fn clone_identity(identity: &ClientCertIdentity) -> Result<ClientCertIdentity, &
             .transpose()?,
     })
 }
-#[cfg(feature = "fallible-allocation-v1")]
 fn strings_bytes(values: &[String]) -> Option<usize> {
     values.iter().try_fold(
         Layout::array::<String>(values.len()).ok()?.size(),
         |bytes, value| bytes.checked_add(value.len()),
     )
 }
-#[cfg(feature = "fallible-allocation-v1")]
 fn clone_strings(values: &[String]) -> Result<Vec<String>, &'static str> {
     let mut result = Vec::new();
     result
@@ -127,7 +112,6 @@ fn clone_strings(values: &[String]) -> Result<Vec<String>, &'static str> {
     }
     Ok(result)
 }
-#[cfg(feature = "fallible-allocation-v1")]
 fn policy_bytes(policy: &RaTlsPolicy) -> Option<usize> {
     let mut bytes = Layout::array::<ExpectedOid>(policy.expected_oids.len())
         .ok()?
@@ -149,7 +133,6 @@ fn policy_bytes(policy: &RaTlsPolicy) -> Option<usize> {
     }
     Some(bytes)
 }
-#[cfg(feature = "fallible-allocation-v1")]
 fn clone_policy(policy: &RaTlsPolicy) -> Result<RaTlsPolicy, &'static str> {
     let mut expected_oids = Vec::new();
     expected_oids
@@ -193,7 +176,6 @@ fn clone_policy(policy: &RaTlsPolicy) -> Result<RaTlsPolicy, &'static str> {
     })
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 fn required_bytes(
     name: &str,
     roots: Option<&RootCertStore>,
@@ -280,7 +262,6 @@ fn required_bytes(
     Some(bytes)
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 pub(super) fn required_pool_bytes(
     name: &str,
     roots: Option<&RootCertStore>,
@@ -302,7 +283,6 @@ pub(super) fn required_pool_bytes(
     }
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 pub(super) fn build(
     name: &str,
     roots: Option<&RootCertStore>,
@@ -310,7 +290,7 @@ pub(super) fn build(
     attested: bool,
     pool: Option<&Pool>,
 ) -> Result<RetainedClientConfig, &'static str> {
-    #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+    #[cfg(target_vendor = "teaclave")]
     if pool.is_none() {
         return Err("trusted TLS config requires the original allocation pool");
     }
@@ -319,14 +299,14 @@ pub(super) fn build(
     let credit = pool
         .map(|pool| pool.reserve_unpublished(bytes).ok_or(REFUSED))
         .transpose()?;
-    #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+    #[cfg(target_vendor = "teaclave")]
     let origin = pool
         .map(enclave_os_common::allocation::LoanAllocator::from_pool_unpublished)
         .transpose()
         .map_err(|_| REFUSED)?;
-    #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+    #[cfg(target_vendor = "teaclave")]
     let allocator = origin.as_ref().ok_or(REFUSED)?.owned_allocator();
-    #[cfg(not(all(feature = "fallible-allocation-v1", target_vendor = "teaclave")))]
+    #[cfg(not(target_vendor = "teaclave"))]
     let allocator = rustls::RetainedAllocator::default();
 
     let provider =
@@ -414,102 +394,15 @@ pub(super) fn build(
         identity,
         name_bytes: name.len(),
         credit,
-        #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+        #[cfg(target_vendor = "teaclave")]
         origin,
     })
 }
 
 // The unselected standard-library capability keeps ordinary Rustls defaults.
 // It is not used as a fallback after selected original-pool refusal.
-#[cfg(not(feature = "fallible-allocation-v1"))]
-pub(super) fn build(
-    name: &str,
-    roots: Option<&RootCertStore>,
-    policy: Option<&RaTlsPolicy>,
-    attested: bool,
-    pool: Option<&Pool>,
-) -> Result<RetainedClientConfig, &'static str> {
-    let _ = pool;
-    let provider = Arc::new(default_provider());
-    let verifier: Arc<dyn ServerCertVerifier> = if let Some(policy) = policy {
-        if attested {
-            Arc::new(AttestedRaTlsVerifier {
-                provider: provider.clone(),
-                policy: policy.clone(),
-            })
-        } else {
-            #[cfg(not(feature = "sgx-sim-attestation"))]
-            {
-                let roots = roots.ok_or("WebPKI verifier build error")?;
-                let inner = WebPkiServerVerifier::builder_with_provider(
-                    Arc::new(roots.clone()),
-                    provider.clone(),
-                )
-                .build()
-                .map_err(|_| "WebPKI verifier build error")?;
-                Arc::new(RaTlsVerifier {
-                    inner,
-                    policy: policy.clone(),
-                })
-            }
-            #[cfg(feature = "sgx-sim-attestation")]
-            {
-                Arc::new(AttestedRaTlsVerifier {
-                    provider: provider.clone(),
-                    policy: policy.clone(),
-                })
-            }
-        }
-    } else {
-        let roots = roots.ok_or("TLS root store missing")?;
-        // Preserve ordinary empty-root validation timing.
-        let builder = ClientConfig::builder_with_provider(provider.clone())
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .map_err(|_| "TLS config error")?;
-        let config = builder
-            .with_root_certificates(roots.clone())
-            .with_no_client_auth();
-        return Ok(RetainedClientConfig {
-            config: Arc::new(config),
-            identity: None,
-            name_bytes: name.len(),
-            credit: None,
-        });
-    };
-    let builder = ClientConfig::builder_with_provider(provider.clone())
-        .with_protocol_versions(&[&rustls::version::TLS13])
-        .map_err(|_| "TLS config error")?
-        .dangerous()
-        .with_custom_certificate_verifier(verifier);
-    let mut identity = None;
-    let mut config = if let Some(source) = policy.and_then(|policy| policy.client_identity.as_ref())
-    {
-        let auth = Arc::new(IdentityClientAuth {
-            identity: source.clone(),
-            pool: pool.cloned(),
-            #[cfg(not(feature = "fallible-allocation-v1"))]
-            credentials: std::sync::Mutex::new(Vec::new()),
-        });
-        identity = Some(auth.clone());
-        builder.with_client_cert_resolver(auth)
-    } else {
-        builder.with_no_client_auth()
-    };
-    if attested {
-        config.alpn_protocols = ATTESTED_PROTOCOLS
-            .iter()
-            .map(|protocol| protocol.to_vec())
-            .collect();
-    }
-    Ok(RetainedClientConfig {
-        config: Arc::new(config),
-        identity,
-        name_bytes: name.len(),
-        credit: None,
-    })
-}
 
-#[cfg(all(test, feature = "fallible-allocation-v1"))]
+#[cfg(test)]
 pub(crate) fn check(roots: &RootCertStore) {
     use crate::session::retained_tls_config::{
         client_config_arc_layout as arc_layout, client_config_backing_check as backend,

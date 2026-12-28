@@ -16,11 +16,11 @@ use super::{
 type ConnectionPool = std::sync::Arc<enclave_os_common::allocation::AllocationPoolV1>;
 
 fn require_connection_origin(pool: Option<&ConnectionPool>) -> Result<(), String> {
-    #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+    #[cfg(target_vendor = "teaclave")]
     if pool.is_none() {
         return Err("trusted incremental TLS requires the original allocation pool".into());
     }
-    #[cfg(not(all(feature = "fallible-allocation-v1", target_vendor = "teaclave")))]
+    #[cfg(not(target_vendor = "teaclave"))]
     let _ = pool;
     Ok(())
 }
@@ -30,7 +30,7 @@ fn start_client_connection(
     name: ServerName<'static>,
     pool: Option<&ConnectionPool>,
 ) -> Result<ClientConnection, String> {
-    #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+    #[cfg(target_vendor = "teaclave")]
     {
         let pool = pool.ok_or("trusted incremental TLS requires the original allocation pool")?;
         let origin = enclave_os_common::allocation::LoanAllocator::from_pool_unpublished(pool)
@@ -43,7 +43,7 @@ fn start_client_connection(
         origin.activate_release_notification();
         Ok(connection)
     }
-    #[cfg(not(all(feature = "fallible-allocation-v1", target_vendor = "teaclave")))]
+    #[cfg(not(target_vendor = "teaclave"))]
     {
         enclave_os_common::tls_hybrid_kx::with_handshake_budget(pool, || {
             ClientConnection::new(config, name)

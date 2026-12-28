@@ -549,18 +549,12 @@ struct IdentityClientAuth {
     identity: ClientCertIdentity,
     /// Original connection resource capability, separate from semantic policy.
     pool: Option<Arc<enclave_os_common::allocation::AllocationPoolV1>>,
-    #[cfg(feature = "fallible-allocation-v1")]
     credentials: std::sync::Mutex<credential::Credentials>,
-    #[cfg(not(feature = "fallible-allocation-v1"))]
-    credentials: std::sync::Mutex<Vec<ClientCredential>>,
 }
 
 impl IdentityClientAuth {
     fn presented_leaf(&self) -> Option<Vec<u8>> {
         let credentials = self.credentials.lock().ok()?;
-        #[cfg(feature = "fallible-allocation-v1")]
-        let credential = credentials.last()?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
         let credential = credentials.last()?;
         credential.leaf().map(<[u8]>::to_vec)
     }
@@ -581,21 +575,14 @@ impl IdentityClientAuth {
             .credentials
             .lock()
             .map_err(|_| ClientCredentialError::Signing)?;
-        #[cfg(feature = "fallible-allocation-v1")]
         credentials
             .prepare(self.pool.as_ref())
             .ok_or(ClientCredentialError::Allocation)?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        credentials
-            .try_reserve(1)
-            .map_err(|_| ClientCredentialError::Allocation)?;
         let Some(credential) = signer.identity(&self.identity, now_unix(), self.pool.as_ref())?
         else {
             return Ok(None);
         };
         let key = credential.key();
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        credential.publish();
         credentials.push(credential);
         Ok(Some(key))
     }
@@ -638,7 +625,6 @@ pub(crate) use config::RetainedClientConfig;
 /// Exact retained configuration backing before the current single-connection
 /// constructor. Connection/handshake children have their own actual allocator
 /// admissions and are not a guessed extension of this quote.
-#[cfg(feature = "fallible-allocation-v1")]
 pub fn tls_configuration_allocation_bytes(
     server_name: &str,
     root_store: &RootCertStore,
@@ -651,7 +637,7 @@ pub fn tls_configuration_allocation_bytes(
     config::required_pool_bytes(server_name, roots, ratls, false)
 }
 
-#[cfg(all(test, feature = "fallible-allocation-v1"))]
+#[cfg(test)]
 pub(crate) fn check_configuration_owner(roots: &RootCertStore) {
     config::check(roots);
 }
@@ -1264,7 +1250,7 @@ pub(crate) fn install_test_ocalls() {
     });
 }
 
-#[cfg(all(test, feature = "fallible-allocation-v1"))]
+#[cfg(test)]
 pub(crate) fn check_credential_owner(certificates: &[&[u8]], pkcs8: &[u8]) {
     credential::check(certificates, pkcs8);
 }

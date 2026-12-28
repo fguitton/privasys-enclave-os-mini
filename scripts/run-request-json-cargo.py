@@ -209,9 +209,7 @@ def native_run(cargo, build_root, arguments):
     manifest = command_manifest(arguments)
     resolved = metadata(cargo, manifest, feature_selectors(arguments))
     packages = {row['id']: row for row in resolved['packages']}
-    paid_tree = any(packages[node['id']]['name'] == 'honest-layer-1-core'
-                    and 'fallible-state-allocation-v1' in node['features']
-                    for node in resolved['resolve']['nodes'])
+    names = {packages[node['id']]['name'] for node in resolved['resolve']['nodes']}
     front = arguments[:arguments.index('--')] if '--' in arguments else arguments
     test_targets = (arguments[0] == 'test' and '--doc' not in front
                     or '--all-targets' in front or '--tests' in front)
@@ -224,16 +222,9 @@ def native_run(cargo, build_root, arguments):
         return ('--workspace' in front
                 or any(value.split('@', 1)[0] == name for value in selected_packages)
                 or not selected_packages and manifest_package == name)
-    egress_selected = selected('enclave-os-egress')
-    paid_config_tests = (test_targets and egress_selected
-                         and any(packages[node['id']]['name'] == 'enclave-os-egress'
-                                 and 'fallible-allocation-v1' in node['features']
-                                 for node in resolved['resolve']['nodes']))
-    paid_config_product = (selected('enclave-os-enclave')
-                           and any(packages[node['id']]['name'] == 'enclave-os-enclave'
-                                   and 'fallible-allocation-v1' in node['features']
-                                   for node in resolved['resolve']['nodes']))
-    if paid_tree or paid_config_tests or paid_config_product:
+    # These call the map insertion that the patched standard library adds.
+    if (names & {'honest-replicated-substrate', 'enclave-os-enclave'}
+            or test_targets and (selected('enclave-os-egress') or selected('enclave-os-common'))):
         source = runpy.run_path(str(Path(__file__).with_name('run-fallible-btree-cargo.py')))
         output = (build_root if build_root is not None else Path(resolved['target_directory'])) / 'fallible-btree-source'
         with source['source_context'](manifest, output.absolute(), arguments) as admitted:
@@ -249,7 +240,6 @@ def native_json_run(cargo, build_root, arguments, resolved):
                    for node in resolved['resolve']['nodes'])
     retained = any(packages[node['id']]['name'] in
                    ('enclave-os-egress', 'enclave-os-enclave', 'honest-time-source')
-                   and 'fallible-allocation-v1' in node['features']
                    for node in resolved['resolve']['nodes'])
     if not required and not retained:
         # Neither admitted parser nor retained TLS consumer is compiled.

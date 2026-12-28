@@ -44,10 +44,7 @@ impl RetainedEvidence {
             context: value.context,
             hctx: value.hctx,
         };
-        #[cfg(feature = "fallible-allocation-v1")]
         let value = reservation.try_finish(evidence).ok()?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let value = reservation.finish(evidence);
         Some(Self(value))
     }
     pub(crate) fn evidence(&self) -> &PeerEvidence {

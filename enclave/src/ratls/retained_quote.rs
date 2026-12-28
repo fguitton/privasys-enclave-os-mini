@@ -12,10 +12,7 @@ impl RetainedQuote {
             return None;
         }
         copied.extend_from_slice(bytes);
-        #[cfg(feature = "fallible-allocation-v1")]
         let retained = reservation.try_finish(copied).ok()?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let retained = reservation.finish(copied);
         Some(Self(retained))
     }
     pub(crate) fn bytes(&self) -> &[u8] {

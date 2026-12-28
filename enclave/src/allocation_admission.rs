@@ -17,11 +17,11 @@ pub fn take_local_allocation_release() -> bool {
 /// This does not fabricate memory for the semantic Wasm1TiB profile.
 pub fn local_allocation_pool() -> Option<Arc<AllocationPoolV1>> {
     POOL.get_or_init(|| {
-        #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+        #[cfg(target_vendor = "teaclave")]
         {
             AllocationPoolV1::try_new_with_release(crate::enclave_heap_bytes(), Some(released))
         }
-        #[cfg(not(all(feature = "fallible-allocation-v1", target_vendor = "teaclave")))]
+        #[cfg(not(target_vendor = "teaclave"))]
         {
             AllocationPoolV1::new_with_release(crate::enclave_heap_bytes(), Some(released))
         }
@@ -33,14 +33,14 @@ pub fn reserve_local_allocation(bytes: usize) -> Option<AllocationLeaseV1> {
     local_allocation_pool()?.reserve(bytes)
 }
 
-#[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+#[cfg(target_vendor = "teaclave")]
 pub use enclave_os_common::allocation::LoanAllocator;
 
 /// Install measured-TCS waiter storage before configuration, TLS or workers.
 /// The admitted allocator and backing remain owned for the enclave process.
 /// # Errors
 /// Refuses physical admission, layout/allocator failure, or any legacy futex use.
-#[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+#[cfg(target_vendor = "teaclave")]
 pub fn initialize_fixed_futex_storage() -> Result<(), &'static str> {
     static ADMISSION: OnceLock<LoanAllocator> = OnceLock::new();
     let layout = std::sync::fixed_futex_layout().map_err(|_| "futex layout refused")?;
@@ -67,7 +67,7 @@ pub fn initialize_fixed_futex_storage() -> Result<(), &'static str> {
 /// No waiter, retry, or backend replacement occurs while startup is in flight.
 /// # Errors
 /// Refuses concurrent incomplete startup and permanently retains failed startup.
-#[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+#[cfg(target_vendor = "teaclave")]
 pub fn initialize_fixed_futex_storage_once() -> Result<(), &'static str> {
     use std::sync::atomic::{AtomicU8, Ordering};
     #[repr(u8)]
@@ -101,9 +101,9 @@ pub fn initialize_fixed_futex_storage_once() -> Result<(), &'static str> {
 }
 
 // This is a work hint, not a credit-release event or source authority.
-#[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+#[cfg(target_vendor = "teaclave")]
 static C_RELEASE_WORK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-#[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+#[cfg(target_vendor = "teaclave")]
 pub fn notify_pending_c_releases() {
     C_RELEASE_WORK.store(true, std::sync::atomic::Ordering::Release);
     crate::notify_honest_stream_ingress();
@@ -112,9 +112,9 @@ pub fn notify_pending_c_releases() {
 /// Drain at control opportunities and after shutdown owners are destroyed.
 /// Busy transfers the obligation to the actual SDK ledger lock holder.
 pub(crate) fn progress_c_releases(force: bool) {
-    #[cfg(not(all(feature = "fallible-allocation-v1", target_vendor = "teaclave")))]
+    #[cfg(not(target_vendor = "teaclave"))]
     let _ = force;
-    #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+    #[cfg(target_vendor = "teaclave")]
     {
         let notified = C_RELEASE_WORK.swap(false, std::sync::atomic::Ordering::AcqRel);
         if !force && !notified {

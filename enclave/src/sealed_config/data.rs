@@ -51,10 +51,7 @@ impl Ord for ModuleKey {
     }
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 type Entries = BTreeMap<ModuleKey, ModuleEntry, enclave_os_common::allocation::PoolMapAllocator>;
-#[cfg(not(feature = "fallible-allocation-v1"))]
-type Entries = BTreeMap<ModuleKey, ModuleEntry>;
 
 /// Ordered module storage. Neither its allocator nor an owned child can escape.
 pub struct ModuleData {
@@ -64,10 +61,7 @@ pub struct ModuleData {
 }
 impl ModuleData {
     fn new(origin: ConfigAllocator) -> Self {
-        #[cfg(feature = "fallible-allocation-v1")]
         let entries = BTreeMap::new_in(origin.map_allocator());
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let entries = BTreeMap::new();
         Self {
             entries,
             origin,
@@ -116,12 +110,9 @@ impl ModuleData {
             value,
             key_credit: None,
         };
-        #[cfg(feature = "fallible-allocation-v1")]
         self.entries
             .try_insert_alloc(owned_key, entry)
             .map_err(|_| "SealedConfig module node admission refused")?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        self.entries.insert(owned_key, entry);
         // Exclusive access and the exact immutable key guarantee this lookup.
         // It cannot allocate or fail after the successful insertion above.
         let inserted = self
@@ -139,7 +130,6 @@ impl ModuleData {
 impl ModuleData {
     fn activate(&mut self) {
         self.published = true;
-        #[cfg(feature = "fallible-allocation-v1")]
         self.origin.activate_release_notification();
         for entry in self.entries.values() {
             entry.activate();
@@ -285,24 +275,10 @@ impl<'a> Reader<'a> {
     }
 }
 
-#[cfg(any(
-    test,
-    all(
-        feature = "sgx-sim-attestation",
-        feature = "fallible-allocation-v1",
-        target_vendor = "teaclave"
-    )
-))]
+#[cfg(any(test, all(feature = "sgx-sim-attestation", target_vendor = "teaclave")))]
 #[path = "decoding_checks.rs"]
 mod checks;
-#[cfg(any(
-    test,
-    all(
-        feature = "sgx-sim-attestation",
-        feature = "fallible-allocation-v1",
-        target_vendor = "teaclave"
-    )
-))]
+#[cfg(any(test, all(feature = "sgx-sim-attestation", target_vendor = "teaclave")))]
 pub(crate) use checks::check_in;
 
 #[cfg(test)]

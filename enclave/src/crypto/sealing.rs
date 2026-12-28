@@ -129,11 +129,7 @@ pub fn unseal_with_mrenclave<'a>(
     Ok((output, aad))
 }
 
-#[cfg(all(
-    feature = "sgx-sim-attestation",
-    feature = "fallible-allocation-v1",
-    target_vendor = "teaclave"
-))]
+#[cfg(all(feature = "sgx-sim-attestation", target_vendor = "teaclave"))]
 pub(crate) fn check_in(pool: &Arc<AllocationPoolV1>) -> Result<(), &'static str> {
     use sgx_types::types::{
         Attributes, AttributesFlags, CAesGcmData, CSealedData, KeyPolicy, KeyRequest,

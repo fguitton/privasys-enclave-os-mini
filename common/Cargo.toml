@@ -9,8 +9,6 @@ license.workspace = true
 description = "Shared types and protocol definitions for enclave-os-mini"
 
 [features]
-# Explicit new-SDK loan API; native/default allocator behavior stays unchanged.
-fallible-allocation-v1 = []
 # Fixture only: refuse a chosen admission draw of a pool, numbered in order.
 allocation-fault-fixture = []
 # Native admission proofs require the verified build-owned request JSON source.
@@ -52,6 +50,3 @@ base64 = "0.21"
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_vendor, values("teaclave"))', 'cfg(feature, values("mock", "sgx-sim-attestation"))'] }
 
-[[test]]
-name = "btree_node_allocation"
-required-features = ["fallible-allocation-v1"]

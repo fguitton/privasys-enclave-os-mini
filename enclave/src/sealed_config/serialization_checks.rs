@@ -14,7 +14,6 @@ pub(super) const WIRE: &[u8] = &[
 ];
 static SERIAL: Mutex<()> = Mutex::new(());
 static RELEASED: AtomicUsize = AtomicUsize::new(0);
-#[cfg(feature = "fallible-allocation-v1")]
 static REFUSED_REQUESTS: AtomicUsize = AtomicUsize::new(0);
 
 fn released() {
@@ -22,7 +21,6 @@ fn released() {
 }
 
 fn isolated(capacity: usize) -> Result<Arc<AllocationPoolV1>, &'static str> {
-    #[cfg(feature = "fallible-allocation-v1")]
     {
         let root = enclave_os_common::allocation::shared_allocation_bytes::<AllocationPoolV1>()
             .ok_or("sealed output root geometry")?;
@@ -34,14 +32,8 @@ fn isolated(capacity: usize) -> Result<Arc<AllocationPoolV1>, &'static str> {
         )
         .ok_or("sealed output root refused")
     }
-    #[cfg(not(feature = "fallible-allocation-v1"))]
-    {
-        AllocationPoolV1::new_with_release(capacity, Some(released))
-            .ok_or("sealed output root refused")
-    }
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 struct RefusingBacking {
     // Retain the actual admitted original allocator origin until refusal unwinds.
     _origin: super::PoolMapAllocator,
@@ -49,7 +41,6 @@ struct RefusingBacking {
 
 // SAFETY: this test backend never issues a pointer. Allocator::deallocate cannot
 // be called under its contract because every actual request returns AllocError.
-#[cfg(feature = "fallible-allocation-v1")]
 unsafe impl core::alloc::Allocator for RefusingBacking {
     fn allocate(
         &self,
@@ -183,7 +174,6 @@ pub(crate) fn check_in(pool: &Arc<AllocationPoolV1>) -> Result<(), &'static str>
     if weak.upgrade().is_some() {
         return Err("sealed output retained its payer after final backing free");
     }
-    #[cfg(feature = "fallible-allocation-v1")]
     {
         RELEASED.store(0, Ordering::Release);
         REFUSED_REQUESTS.store(0, Ordering::Release);

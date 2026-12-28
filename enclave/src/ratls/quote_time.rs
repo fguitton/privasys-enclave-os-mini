@@ -17,10 +17,7 @@ impl QuoteTime {
         if value.len() != bytes || value.capacity() != bytes {
             return None;
         }
-        #[cfg(feature = "fallible-allocation-v1")]
         let value = reservation.try_finish(value).ok()?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let value = reservation.finish(value);
         Some(Self(value))
     }
     pub(crate) fn text(&self) -> &str {

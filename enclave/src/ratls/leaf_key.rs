@@ -122,10 +122,7 @@ impl RetainedLeafKey {
             spki_hash,
             created: now,
         };
-        #[cfg(feature = "fallible-allocation-v1")]
         let retained = reservation.try_finish(key).ok()?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let retained = reservation.finish(key);
         Some(Self(retained))
     }
 }

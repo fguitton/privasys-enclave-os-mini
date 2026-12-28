@@ -1165,11 +1165,7 @@ impl RpcClient {
     }
 }
 
-#[cfg(all(
-    feature = "sgx-sim-attestation",
-    feature = "fallible-allocation-v1",
-    target_vendor = "teaclave"
-))]
+#[cfg(all(feature = "sgx-sim-attestation", target_vendor = "teaclave"))]
 pub(crate) fn check_config_buffers(
     pool: &std::sync::Arc<enclave_os_common::allocation::AllocationPoolV1>,
 ) -> Result<(), &'static str> {
@@ -1318,11 +1314,7 @@ pub(crate) fn check_config_buffers(
 
 // Existing signed config/RPC owner exercises this same production receiver.
 // Vec here is protocol test storage, not evidence of selected pool admission.
-#[cfg(all(
-    feature = "sgx-sim-attestation",
-    feature = "fallible-allocation-v1",
-    target_vendor = "teaclave"
-))]
+#[cfg(all(feature = "sgx-sim-attestation", target_vendor = "teaclave"))]
 fn check_kv_reply_owner(
     client: &RpcClient,
     response_tx: &SpscProducer,
@@ -1396,11 +1388,7 @@ fn check_kv_reply_owner(
 }
 
 // Same signed owner, same receiver: unused provided-buffer tail is never wire.
-#[cfg(all(
-    feature = "sgx-sim-attestation",
-    feature = "fallible-allocation-v1",
-    target_vendor = "teaclave"
-))]
+#[cfg(all(feature = "sgx-sim-attestation", target_vendor = "teaclave"))]
 fn check_kv_received_extent(
     client: &RpcClient,
     response_tx: &SpscProducer,

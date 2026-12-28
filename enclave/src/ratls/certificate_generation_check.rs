@@ -105,7 +105,6 @@ pub(super) fn check() {
         0,
         "all working/final/key backing must refund after final free"
     );
-    #[cfg(feature = "fallible-allocation-v1")]
     crate::client::check_credential_owner(
         &[ordinary.der(), ordinary_leaf.der()],
         &signer.serialize_der(),

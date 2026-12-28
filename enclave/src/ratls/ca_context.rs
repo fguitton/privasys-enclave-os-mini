@@ -97,12 +97,9 @@ impl RetainedCaContext {
             ca_cert_der,
             ca_key_pkcs8,
         };
-        #[cfg(feature = "fallible-allocation-v1")]
         let owner = reservation
             .try_finish(context)
             .map_err(|_| CaRetentionError::Allocation)?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let owner = reservation.finish(context);
         Ok(Self(owner))
     }
 

@@ -26,7 +26,7 @@ impl From<ClientCredentialError> for rustls::Error {
 
 struct Payload {
     key: Arc<CertifiedKey>,
-    #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+    #[cfg(target_vendor = "teaclave")]
     _origin: enclave_os_common::allocation::LoanAllocator,
 }
 /// The resolver keeps this opaque owner alongside every returned key alias.
@@ -46,7 +46,6 @@ impl ClientCredential {
         bytes = bytes.checked_add(enclave_os_common::allocation::shared_allocation_bytes::<
             CertifiedKey,
         >()?)?;
-        #[cfg(feature = "fallible-allocation-v1")]
         {
             use ring::{
                 rand::SystemRandom,
@@ -74,15 +73,12 @@ impl ClientCredential {
             #[cfg(target_vendor = "teaclave")]
             let _ = pair;
         }
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let _ = pkcs8;
         SharedAllocationV1::<Payload>::required_bytes(bytes)
     }
     /// Peak additional pool requirement for this factory, including the
     /// original allocator metadata and all simultaneous working SPKI blocks.
     pub fn required_pool_bytes(certificates: &[&[u8]], pkcs8: &[u8]) -> Option<usize> {
         let bytes = Self::required_bytes(certificates, pkcs8)?;
-        #[cfg(feature = "fallible-allocation-v1")]
         {
             use ring::{
                 rand::SystemRandom,
@@ -117,8 +113,6 @@ impl ClientCredential {
                 Some(bytes)
             }
         }
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        Some(bytes)
     }
     /// Refuse before any retained backing is allocated. This is resource
     /// ownership, not a new permission or certificate trust decision.
@@ -165,16 +159,16 @@ impl ClientCredential {
             certs.push(CertificateDer::from(bytes));
         }
         let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(pkcs8));
-        #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+        #[cfg(target_vendor = "teaclave")]
         let origin = enclave_os_common::allocation::LoanAllocator::from_pool_unpublished(pool)
             .map_err(|_| ClientCredentialError::Allocation)?;
-        #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+        #[cfg(target_vendor = "teaclave")]
         let allocator = origin.owned_allocator();
-        #[cfg(all(feature = "fallible-allocation-v1", not(target_vendor = "teaclave")))]
+        #[cfg(not(target_vendor = "teaclave"))]
         let allocator = rustls::RetainedAllocator::default();
         // Native capability is explicit Global. Its temporary SPKI requests
         // have their own working credit; final SPKI is in the retained quote.
-        #[cfg(all(feature = "fallible-allocation-v1", not(target_vendor = "teaclave")))]
+        #[cfg(not(target_vendor = "teaclave"))]
         let working = {
             use ring::{
                 rand::SystemRandom,
@@ -198,7 +192,6 @@ impl ClientCredential {
             )
             .ok_or(ClientCredentialError::Allocation)?
         };
-        #[cfg(feature = "fallible-allocation-v1")]
         let signing_key = rustls::crypto::ring::sign::try_p256_signing_key_in(&key_der, allocator)
             .map_err(|error| match error {
                 rustls::server::ServerConfigAllocationError::Allocation => {
@@ -206,29 +199,18 @@ impl ClientCredential {
                 }
                 _ => ClientCredentialError::Signing,
             })?;
-        #[cfg(all(feature = "fallible-allocation-v1", not(target_vendor = "teaclave")))]
+        #[cfg(not(target_vendor = "teaclave"))]
         drop(working);
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let signing_key = enclave_os_common::tls_hybrid_kx::default_provider()
-            .key_provider
-            .load_private_key(key_der.clone_key())
-            .map_err(|_| ClientCredentialError::Signing)?;
         let key = CertifiedKey::new(certs, signing_key);
-        #[cfg(feature = "fallible-allocation-v1")]
         let key = Arc::try_new(key).map_err(|_| ClientCredentialError::Allocation)?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let key = Arc::new(key);
         let payload = Payload {
             key,
-            #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+            #[cfg(target_vendor = "teaclave")]
             _origin: origin,
         };
-        #[cfg(feature = "fallible-allocation-v1")]
         let owner = reservation
             .try_finish_unpublished(payload)
             .map_err(|_| ClientCredentialError::Allocation)?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let owner = reservation.finish(payload);
         Ok(Self(owner))
     }
     pub(crate) fn key(&self) -> Arc<CertifiedKey> {
@@ -239,12 +221,11 @@ impl ClientCredential {
     }
     pub(crate) fn publish(&self) {
         self.0.activate_release_notification();
-        #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+        #[cfg(target_vendor = "teaclave")]
         self.0._origin.activate_release_notification();
     }
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 pub(super) enum Credentials {
     Empty,
     Paid(Vec<ClientCredential, enclave_os_common::allocation::PoolMapAllocator>),
@@ -252,7 +233,6 @@ pub(super) enum Credentials {
     #[cfg(not(target_vendor = "teaclave"))]
     Native(Vec<ClientCredential>),
 }
-#[cfg(feature = "fallible-allocation-v1")]
 impl Credentials {
     pub(super) fn prepare(&mut self, pool: Option<&Arc<AllocationPoolV1>>) -> Option<()> {
         if matches!(self, Self::Empty) {
@@ -303,14 +283,13 @@ impl core::fmt::Debug for ClientCredential {
         f.debug_struct("ClientCredential").finish_non_exhaustive()
     }
 }
-#[cfg(feature = "fallible-allocation-v1")]
 impl core::fmt::Debug for Credentials {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Credentials").finish_non_exhaustive()
     }
 }
 
-#[cfg(all(test, feature = "fallible-allocation-v1"))]
+#[cfg(test)]
 pub(super) fn check(certificates: &[&[u8]], pkcs8: &[u8]) {
     super::install_test_ocalls();
     use super::{ClientCertIdentity, EnclaveClientCertSigner, IdentityClientAuth};

@@ -2,26 +2,20 @@
 use enclave_os_common::allocation::{AllocationLeaseV1, AllocationPoolV1};
 use std::sync::Arc;
 
-#[cfg(feature = "fallible-allocation-v1")]
 use enclave_os_common::allocation::PoolMapAllocator;
 
-#[cfg(feature = "fallible-allocation-v1")]
 type Bytes = Vec<u8, PoolMapAllocator>;
-#[cfg(not(feature = "fallible-allocation-v1"))]
-type Bytes = Vec<u8>;
 
 /// Shared origin metadata. Cloning retains the same original payer and
 /// allocates no new origin or byte backing.
 #[derive(Clone)]
 pub(crate) struct ConfigAllocator {
-    #[cfg(feature = "fallible-allocation-v1")]
     allocator: PoolMapAllocator,
     pool: Arc<AllocationPoolV1>,
 }
 
 impl ConfigAllocator {
     pub(crate) fn try_new(pool: &Arc<AllocationPoolV1>) -> Result<Self, &'static str> {
-        #[cfg(feature = "fallible-allocation-v1")]
         {
             Ok(Self {
                 allocator: PoolMapAllocator::try_new(pool)
@@ -29,40 +23,22 @@ impl ConfigAllocator {
                 pool: pool.clone(),
             })
         }
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        {
-            Ok(Self { pool: pool.clone() })
-        }
     }
 
-    #[cfg(feature = "fallible-allocation-v1")]
     pub(crate) fn map_allocator(&self) -> PoolMapAllocator {
         self.allocator.clone()
     }
 
-    #[cfg(feature = "fallible-allocation-v1")]
     pub(crate) fn activate_release_notification(&self) {
         self.allocator.activate_release_notification();
     }
 
-    #[cfg(any(
-        test,
-        all(
-            feature = "sgx-sim-attestation",
-            feature = "fallible-allocation-v1",
-            target_vendor = "teaclave"
-        )
-    ))]
+    #[cfg(any(test, all(feature = "sgx-sim-attestation", target_vendor = "teaclave")))]
     /// Complete fixed metadata demand for the existing owning checks.
     pub(crate) fn metadata_bytes() -> Result<usize, &'static str> {
-        #[cfg(feature = "fallible-allocation-v1")]
         {
             PoolMapAllocator::required_metadata_bytes()
                 .map_err(|_| "SealedConfig origin layout overflow")
-        }
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        {
-            Ok(0)
         }
     }
 
@@ -95,45 +71,22 @@ impl ConfigAllocator {
         if length == 0 {
             return Ok(0);
         }
-        #[cfg(feature = "fallible-allocation-v1")]
         {
             PoolMapAllocator::backend_layout(layout)
                 .map(|backend| backend.size())
                 .map_err(|_| "SealedConfig backing layout overflow")
         }
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        {
-            Ok(layout.size())
-        }
     }
 
     pub(crate) fn try_zeroed(&self, length: usize) -> Result<ConfigBytes, &'static str> {
         let demand = Self::backing_bytes(length)?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let default_credit = if demand == 0 {
-            None
-        } else {
-            Some(
-                self.pool
-                    .reserve_unpublished(demand)
-                    .ok_or("SealedConfig byte admission refused")?,
-            )
-        };
-        #[cfg(feature = "fallible-allocation-v1")]
         let default_credit = {
             // The selected allocator checks its own original pool at allocation.
             // Computing demand first also refuses impossible layouts before it.
             let _ = demand;
             None
         };
-        #[cfg(feature = "fallible-allocation-v1")]
         let mut bytes = allocate_buffer(self.allocator.clone(), length)?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let mut bytes = Vec::new();
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        bytes
-            .try_reserve_exact(length)
-            .map_err(|_| "SealedConfig byte backing refused")?;
         if bytes.capacity() != length {
             return Err("SealedConfig backing geometry changed");
         }
@@ -180,7 +133,6 @@ impl ConfigBytes {
         if let Some(credit) = &self.default_credit {
             credit.activate_release_notification();
         }
-        #[cfg(feature = "fallible-allocation-v1")]
         self.bytes.allocator().activate_release_notification();
     }
 }
@@ -193,7 +145,6 @@ impl core::ops::Deref for ConfigBytes {
     }
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 pub(crate) fn allocate_buffer<A: core::alloc::Allocator>(
     allocator: A,
     length: usize,

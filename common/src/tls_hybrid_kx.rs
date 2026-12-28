@@ -21,7 +21,7 @@
 //! - Per-handshake hybrid objects have separate exact layouts in
 //!   [`hybrid_kx_layouts`]: the active ML-KEM holder, client share (`1216 B`),
 //!   server share (`1120 B`), and shared-secret copy (`64 B`).
-//! - Under `fallible-allocation-v1`, [`start_in`], [`start_and_complete_in`],
+//! - [`start_in`], [`start_and_complete_in`],
 //!   and [`ActiveHybridKxIn::complete_in`] carry a caller-supplied
 //!   `core::alloc::Allocator` (e.g. [`crate::allocation::PoolMapAllocator`] or
 //!   Teaclave's owned loan allocator) through the active ML-KEM holder, public
@@ -51,9 +51,7 @@ use std::sync::Arc;
 
 use crate::allocation::{AllocationLeaseV1, AllocationPoolV1};
 
-#[cfg(feature = "fallible-allocation-v1")]
 use core::alloc::Allocator;
-#[cfg(feature = "fallible-allocation-v1")]
 use zeroize::Zeroize as _;
 
 use fips203::ml_kem_768::{CipherText, DecapsKey, EncapsKey, CT_LEN, EK_LEN, KG};
@@ -160,11 +158,11 @@ fn same_pool(a: Option<&Arc<AllocationPoolV1>>, b: Option<&Arc<AllocationPoolV1>
 }
 
 fn handshake_allocation_refused() -> Error {
-    #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+    #[cfg(target_vendor = "teaclave")]
     {
         Error::AllocationFailed
     }
-    #[cfg(not(all(feature = "fallible-allocation-v1", target_vendor = "teaclave")))]
+    #[cfg(not(target_vendor = "teaclave"))]
     {
         Error::General(String::new())
     }
@@ -287,8 +285,7 @@ pub fn default_provider() -> CryptoProvider {
 }
 
 /// Construct the identical hybrid `CryptoProvider` using fallible exact-capacity
-/// backing allocations so callers under `fallible-allocation-v1` prepay exact bytes.
-#[cfg(feature = "fallible-allocation-v1")]
+/// backing allocations so callers prepay exact bytes.
 pub fn try_default_provider() -> Result<CryptoProvider, DefaultProviderAllocationError> {
     let mut cipher_suites = Vec::new();
     cipher_suites
@@ -458,10 +455,7 @@ impl SupportedKxGroup for X25519MlKem768Group {
             pool,
             holder_lease,
         };
-        #[cfg(feature = "fallible-allocation-v1")]
         let boxed = Box::try_new(active).map_err(|_| handshake_allocation_refused())?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let boxed = Box::new(active);
         if let Some(lease) = &boxed.holder_lease {
             lease.activate_release_notification();
         }
@@ -576,7 +570,6 @@ impl ActiveKeyExchange for ActiveX25519MlKem768 {
 }
 
 /// Errors from allocator-carrying hybrid key-exchange operations.
-#[cfg(feature = "fallible-allocation-v1")]
 #[derive(Debug)]
 pub enum HybridKxInError {
     /// The caller's handshake allocator refused one of the hybrid buffers.
@@ -591,12 +584,10 @@ pub enum HybridKxInError {
 
 /// Shared-secret buffer allocated in a caller-owned handshake allocator `A`.
 /// Zeroizes its bytes in place on `Drop` before returning backing to `A`.
-#[cfg(feature = "fallible-allocation-v1")]
 pub struct ZeroizingSharedSecretIn<A: Allocator> {
     bytes: Vec<u8, A>,
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 impl<A: Allocator> ZeroizingSharedSecretIn<A> {
     #[must_use]
     pub fn secret_bytes(&self) -> &[u8] {
@@ -604,7 +595,6 @@ impl<A: Allocator> ZeroizingSharedSecretIn<A> {
     }
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 impl<A: Allocator> Drop for ZeroizingSharedSecretIn<A> {
     fn drop(&mut self) {
         self.bytes.as_mut_slice().zeroize();
@@ -613,13 +603,11 @@ impl<A: Allocator> Drop for ZeroizingSharedSecretIn<A> {
 
 /// Active client-side hybrid exchange holding the ML-KEM decapsulation key and
 /// client public share in separate allocations owned by `A`.
-#[cfg(feature = "fallible-allocation-v1")]
 pub struct ActiveHybridKxIn<A: Allocator> {
     holder: Box<ActiveHybridPayload, A>,
     pub_key: Vec<u8, A>,
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 impl<A: Allocator + Clone> ActiveHybridKxIn<A> {
     #[must_use]
     pub fn group(&self) -> NamedGroup {
@@ -692,7 +680,6 @@ impl<A: Allocator + Clone> ActiveHybridKxIn<A> {
 
 /// Completed server-side hybrid exchange holding the `1120 B` server share and
 /// `64 B` zeroizing shared secret in separate allocations owned by `A`.
-#[cfg(feature = "fallible-allocation-v1")]
 pub struct CompletedHybridKxIn<A: Allocator> {
     pub group: NamedGroup,
     pub pub_key: Vec<u8, A>,
@@ -701,7 +688,6 @@ pub struct CompletedHybridKxIn<A: Allocator> {
 
 /// Start the client side of `X25519MLKEM768`, allocating the active ML-KEM
 /// holder and the `1216 B` client share separately in `allocator`.
-#[cfg(feature = "fallible-allocation-v1")]
 pub fn start_in<A: Allocator + Clone>(
     allocator: A,
 ) -> Result<ActiveHybridKxIn<A>, HybridKxInError> {
@@ -736,7 +722,6 @@ pub fn start_in<A: Allocator + Clone>(
 
 /// Perform the server side of `X25519MLKEM768`, allocating the `1120 B` server
 /// share and `64 B` zeroizing shared secret separately in `allocator`.
-#[cfg(feature = "fallible-allocation-v1")]
 pub fn start_and_complete_in<A: Allocator + Clone>(
     client_share: &[u8],
     allocator: A,
@@ -883,7 +868,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "fallible-allocation-v1")]
     #[test]
     fn hybrid_kx_allocator_accounts_holder_shares_and_secrets_separately_and_zeroizes() {
         use crate::allocation::{AllocationPoolV1, PoolMapAllocator};

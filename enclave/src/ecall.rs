@@ -1034,10 +1034,7 @@ pub fn configure_core(config: &mut EnclaveConfig) -> Result<(), i32> {
         );
         let reservation =
             enclave_os_common::allocation::SharedAllocationV1::reserve(&pool, 0).ok_or(-2)?;
-        #[cfg(feature = "fallible-allocation-v1")]
         let oidc = reservation.try_finish(oidc).map_err(|_| -2)?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let oidc = reservation.finish(oidc);
         let installed = crate::set_oidc_config(oidc);
         enclave_os_common::oidc::set_global_oidc_config(installed);
     } else {

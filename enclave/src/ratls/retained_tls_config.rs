@@ -62,7 +62,6 @@ fn retained_children_bytes(authentication: ClientAuthentication) -> Option<usize
         .checked_add(default_children_bytes()?)
 }
 fn default_children_bytes() -> Option<usize> {
-    #[cfg(feature = "fallible-allocation-v1")]
     {
         let mut bytes = 0_usize;
         for layout in rustls::server::server_config_default_payload_layouts()
@@ -77,10 +76,6 @@ fn default_children_bytes() -> Option<usize> {
             bytes = bytes.checked_add(layout.size())?;
         }
         Some(bytes)
-    }
-    #[cfg(not(feature = "fallible-allocation-v1"))]
-    {
-        Some(0)
     }
 }
 #[derive(Clone)]
@@ -158,7 +153,7 @@ impl ConfigReservation {
         key: &rustls::pki_types::PrivateKeyDer<'_>,
     ) -> Option<(usize, usize)> {
         let bytes = Self::certificate_bytes(certificates)?;
-        #[cfg(all(feature = "fallible-allocation-v1", not(target_vendor = "teaclave")))]
+        #[cfg(not(target_vendor = "teaclave"))]
         {
             let layouts =
                 rustls::crypto::ring::sign::retained_p256_spki_layouts_for_key(key).ok()?;
@@ -168,7 +163,7 @@ impl ConfigReservation {
                 .try_fold(bytes, |sum, layout| sum.checked_add(layout.size()))?;
             Some((peak, retained))
         }
-        #[cfg(not(all(feature = "fallible-allocation-v1", not(target_vendor = "teaclave"))))]
+        #[cfg(target_vendor = "teaclave")]
         {
             let _ = key;
             Some((bytes, bytes))
@@ -202,7 +197,7 @@ impl ConfigReservation {
             bytes.extend_from_slice(certificate.as_ref());
             certs.push(rustls::pki_types::CertificateDer::from(bytes));
         }
-        #[cfg(all(feature = "fallible-allocation-v1", not(target_vendor = "teaclave")))]
+        #[cfg(not(target_vendor = "teaclave"))]
         let (key_spki_credit, working_credit) = {
             let [algorithm, bits, retained] =
                 rustls::crypto::ring::sign::retained_p256_spki_layouts_for_key(&key)
@@ -222,18 +217,17 @@ impl ConfigReservation {
                 .ok_or_else(String::new)?;
             (Some(retained), working)
         };
-        #[cfg(not(all(feature = "fallible-allocation-v1", not(target_vendor = "teaclave"))))]
+        #[cfg(target_vendor = "teaclave")]
         let key_spki_credit = None;
         let builder = self.builder()?;
-        #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+        #[cfg(target_vendor = "teaclave")]
         let origin =
             enclave_os_common::allocation::LoanAllocator::from_pool_unpublished(&self.pool)
                 .map_err(|_| String::new())?;
-        #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+        #[cfg(target_vendor = "teaclave")]
         let allocator = origin.owned_allocator();
-        #[cfg(all(feature = "fallible-allocation-v1", not(target_vendor = "teaclave")))]
+        #[cfg(not(target_vendor = "teaclave"))]
         let allocator = rustls::RetainedAllocator::default();
-        #[cfg(feature = "fallible-allocation-v1")]
         let config = builder
             .try_with_p256_single_cert_in(certs, key, allocator)
             .map_err(|error| match error {
@@ -245,16 +239,12 @@ impl ConfigReservation {
                     format!("cert chain error: {:?}", error)
                 }
             })?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let config = builder
-            .with_single_cert(certs, key.clone_key())
-            .map_err(|e| format!("cert chain error: {:?}", e))?;
-        #[cfg(all(feature = "fallible-allocation-v1", not(target_vendor = "teaclave")))]
+        #[cfg(not(target_vendor = "teaclave"))]
         drop(working_credit);
         let config = self
             .finish(config, Some(certificate_credit), key_spki_credit)
             .ok_or_else(String::new)?;
-        #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+        #[cfg(target_vendor = "teaclave")]
         origin.activate_release_notification();
         Ok(config)
     }
@@ -262,11 +252,8 @@ impl ConfigReservation {
         &self,
     ) -> Result<rustls::ConfigBuilder<ServerConfig, rustls::server::WantsServerCert>, String> {
         let provider = self.provider().ok_or_else(String::new)?;
-        #[cfg(feature = "fallible-allocation-v1")]
         let time =
             Arc::try_new(rustls::time_provider::DefaultTimeProvider).map_err(|_| String::new())?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let time = Arc::new(rustls::time_provider::DefaultTimeProvider);
         let builder = ServerConfig::builder_with_details(provider.clone(), time)
             .with_protocol_versions(&[&rustls::version::TLS13])
             .map_err(|e| format!("TLS config error: {:?}", e))?;
@@ -274,32 +261,20 @@ impl ConfigReservation {
             ClientAuthentication::Attested { required } => {
                 let verifier =
                     crate::ratls::client_auth::AttestedClientAuth::new(required, provider);
-                #[cfg(feature = "fallible-allocation-v1")]
                 let verifier = Arc::try_new(verifier).map_err(|_| String::new())?;
-                #[cfg(not(feature = "fallible-allocation-v1"))]
-                let verifier = Arc::new(verifier);
                 Ok(builder.with_client_cert_verifier(verifier))
             }
             #[cfg(test)]
             ClientAuthentication::Anonymous => {
-                #[cfg(feature = "fallible-allocation-v1")]
                 let verifier =
                     Arc::try_new(rustls::server::NoClientAuth).map_err(|_| String::new())?;
-                #[cfg(not(feature = "fallible-allocation-v1"))]
-                let verifier = Arc::new(rustls::server::NoClientAuth);
                 Ok(builder.with_client_cert_verifier(verifier))
             }
         }
     }
     fn provider(&self) -> Option<Arc<rustls::crypto::CryptoProvider>> {
-        #[cfg(feature = "fallible-allocation-v1")]
         let provider = enclave_os_common::tls_hybrid_kx::try_default_provider().ok()?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let provider = enclave_os_common::tls_hybrid_kx::default_provider();
-        #[cfg(feature = "fallible-allocation-v1")]
         let provider = Arc::try_new(provider).ok()?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let provider = Arc::new(provider);
         Some(provider)
     }
 
@@ -309,11 +284,7 @@ impl ConfigReservation {
         certificates: Option<enclave_os_common::allocation::AllocationLeaseV1>,
         key_spki: Option<enclave_os_common::allocation::AllocationLeaseV1>,
     ) -> Option<RetainedTlsConfig> {
-        #[cfg(feature = "fallible-allocation-v1")]
         let config = Arc::try_new(config).ok()?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let config = Arc::new(config);
-        #[cfg(feature = "fallible-allocation-v1")]
         let retained = self
             .allocation
             .try_finish(Payload {
@@ -323,13 +294,6 @@ impl ConfigReservation {
                 _key_spki: key_spki,
             })
             .ok()?;
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let retained = self.allocation.finish(Payload {
-            config,
-            pool: self.pool,
-            _certificates: certificates,
-            _key_spki: key_spki,
-        });
         if let Some(credit) = &retained._certificates {
             credit.activate_release_notification();
         }
@@ -382,12 +346,12 @@ impl RetainedConnection {
     }
 }
 
-#[cfg(all(test, feature = "fallible-allocation-v1"))]
+#[cfg(test)]
 pub(crate) fn check_provider_allocation_refusals() {
     provider_refusal::check();
 }
 
-#[cfg(all(test, feature = "fallible-allocation-v1"))]
+#[cfg(test)]
 pub(crate) fn client_config_backing_check(
     layout: core::alloc::Layout,
     skip: Option<usize>,
@@ -395,21 +359,21 @@ pub(crate) fn client_config_backing_check(
 ) -> usize {
     provider_refusal::client_config_backing_check(layout, skip, action)
 }
-#[cfg(all(test, feature = "fallible-allocation-v1"))]
+#[cfg(test)]
 pub(crate) fn client_config_arc_layout(payload: core::alloc::Layout) -> core::alloc::Layout {
     provider_refusal::client_config_arc_layout(payload)
 }
 
 /// Native-only observation: the supplied action must use its explicit allocator.
 /// This arm never refuses an allocation or substitutes an allocator.
-#[cfg(all(test, feature = "fallible-allocation-v1"))]
+#[cfg(test)]
 pub(crate) fn check_no_global_children<T>(action: impl FnOnce() -> T) -> T {
     provider_refusal::without_global_children(action)
 }
 
 /// Native generic payload oracle: permit only the explicit native hash context.
 /// This observes exactly one dynamic context Layout, not a trusted pool fallback.
-#[cfg(all(test, feature = "fallible-allocation-v1"))]
+#[cfg(test)]
 pub(crate) fn check_one_native_context<T>(
     layout: std::alloc::Layout,
     action: impl FnOnce() -> T,
@@ -419,7 +383,7 @@ pub(crate) fn check_one_native_context<T>(
 
 /// Observe real traffic processing without refusing any allocation. Other named
 /// record/buffer children are outside this state-backing assertion.
-#[cfg(all(test, feature = "fallible-allocation-v1"))]
+#[cfg(test)]
 pub(crate) fn check_no_native_state_backing<T>(
     layout: std::alloc::Layout,
     action: impl FnOnce() -> T,
@@ -429,7 +393,7 @@ pub(crate) fn check_no_native_state_backing<T>(
 
 // This native fixture changes no production allocator. A thread-local arm
 // refuses one exact provider request and counts only that constructor's scope.
-#[cfg(all(test, feature = "fallible-allocation-v1"))]
+#[cfg(test)]
 mod provider_refusal {
     use super::*;
     use std::alloc::{GlobalAlloc, Layout, System};

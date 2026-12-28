@@ -2,13 +2,12 @@
 pub(super) fn check_record_wire(
     suite: rustls::SupportedCipherSuite,
     independent: &'static ring::aead::Algorithm,
-    #[cfg(feature = "fallible-allocation-v1")] allocator: rustls::RetainedAllocator,
+     allocator: rustls::RetainedAllocator,
 ) {
     use rustls::crypto::cipher::{
         make_tls13_aad, AeadKey, InboundOpaqueMessage, Iv, Nonce, OutboundChunks,
         OutboundPlainMessage,
     };
-    #[cfg(feature = "fallible-allocation-v1")]
     use rustls::crypto::cipher::{MessageDecrypter, MessageEncrypter};
     use rustls::{ContentType, ProtocolVersion};
     let cipher = suite.tls13().unwrap().aead_alg;
@@ -20,7 +19,6 @@ pub(super) fn check_record_wire(
         version: ProtocolVersion::TLSv1_3,
         payload: OutboundChunks::Single(plaintext),
     };
-    #[cfg(feature = "fallible-allocation-v1")]
     let encrypted = {
         use rustls::crypto::cipher::PrefixedPayload;
         let short_allocator = allocator.clone();
@@ -36,8 +34,6 @@ pub(super) fn check_record_wire(
         .unwrap();
         enc.encrypt(message(), seq, backing).unwrap()
     };
-    #[cfg(not(feature = "fallible-allocation-v1"))]
-    let encrypted = enc.encrypt(message(), seq).unwrap();
     assert_eq!(encrypted.typ, ContentType::ApplicationData);
     assert_eq!(encrypted.version, ProtocolVersion::TLSv1_2);
     let mut expected = plaintext.to_vec();

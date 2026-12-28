@@ -9,13 +9,13 @@
 //! crypto/JWT profiles contain no runtime-global store or synchronization.
 
 #![cfg_attr(all(feature = "sgx", not(feature = "std")), no_std)]
-#![cfg_attr(feature = "fallible-allocation-v1", feature(allocator_api))]
+#![feature(allocator_api)]
 
 // `alloc` is available in both the no_std (sgx) and std (host) builds, and
 // `oidc.rs` uses `alloc::` unconditionally, so the extern crate must not be
 // gated on the sgx feature (gating it broke the host build of this crate).
 extern crate alloc;
-#[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+#[cfg(target_vendor = "teaclave")]
 extern crate std;
 // Compile the actual enclave RPC client in the native queue regression.
 #[cfg(test)]

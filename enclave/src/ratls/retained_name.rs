@@ -15,11 +15,8 @@ impl PaidName {
             return None;
         }
         owned.push_str(text);
-        #[cfg(feature = "fallible-allocation-v1")]
         let retained = reservation.try_finish(owned).ok()?;
         // The default Arc constructor remains infallible, with its layouts paid.
-        #[cfg(not(feature = "fallible-allocation-v1"))]
-        let retained = reservation.finish(owned);
         Some(Self(retained))
     }
     fn text(&self) -> &str {

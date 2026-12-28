@@ -45,7 +45,7 @@
 //! No `#![no_std]` or `extern crate sgx_tstd as std` is needed.
 
 #![feature(allocator_api)]
-#![cfg_attr(feature = "fallible-allocation-v1", feature(btreemap_alloc))]
+#![feature(btreemap_alloc)]
 
 #[cfg(all(feature = "mock", feature = "sgx-sim-attestation"))]
 compile_error!("mock and sgx-sim-attestation are mutually exclusive");
@@ -60,7 +60,7 @@ mod http_response;
 pub use http_response::{HttpResponseBody, HttpResponsePayload};
 
 mod allocation_admission;
-#[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+#[cfg(target_vendor = "teaclave")]
 pub use allocation_admission::notify_pending_c_releases;
 pub use allocation_admission::{
     local_allocation_pool, reserve_local_allocation, take_local_allocation_release,
@@ -486,10 +486,10 @@ pub fn enclave_heap_bytes() -> usize {
     sgx_trts::trts::MmLayout::heap_size()
 }
 
-#[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+#[cfg(target_vendor = "teaclave")]
 pub use allocation_admission::LoanAllocator;
 
-#[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+#[cfg(target_vendor = "teaclave")]
 pub use allocation_admission::{
     initialize_fixed_futex_storage, initialize_fixed_futex_storage_once,
 };

@@ -4,18 +4,14 @@
 //! Real TLS sessions and the production certificate store. No hardware or
 //! quote-verification claim: these exercise configuration revocation boundaries.
 
-#[cfg(feature = "fallible-allocation-v1")]
 #[path = "client_hello_owner_check.rs"]
 mod client_hello_owner_check;
-#[cfg(feature = "fallible-allocation-v1")]
 #[path = "transcript_owner_check.rs"]
 mod transcript_owner_check;
 
-#[cfg(feature = "fallible-allocation-v1")]
 #[path = "state_owner_check.rs"]
 mod state_owner_check;
 
-#[cfg(feature = "fallible-allocation-v1")]
 #[path = "send_owner_check.rs"]
 mod send_owner_check;
 
@@ -31,8 +27,6 @@ use super::super::cert_store::CertStore;
 use super::{FidoIdentity, RaTlsSession, TlsOutput};
 use enclave_os_common::modules::{AppIdentity, PeerEvidence};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
-#[cfg(not(feature = "fallible-allocation-v1"))]
-use rustls::{pki_types::ServerName, ClientConfig};
 use rustls::{ClientConnection, RootCertStore};
 use std::io::{Cursor, Write};
 use std::sync::Arc;
@@ -47,7 +41,6 @@ fn register(store: &CertStore, name: &str) {
 
 struct ClientForTest {
     connection: ClientConnection,
-    #[cfg(feature = "fallible-allocation-v1")]
     _retained: crate::client::RetainedClientConfig,
 }
 impl core::ops::Deref for ClientForTest {
@@ -126,21 +119,11 @@ fn pair_with_all_pools(
             .unwrap(),
     )
     .unwrap();
-    #[cfg(feature = "fallible-allocation-v1")]
     super::retained_tls_config::check_provider_allocation_refusals();
     let reservation = RetainedTlsConfig::reserve(&config_pool, authentication).unwrap();
     let retained_config = reservation.configure(&certificates, private_key).unwrap();
     let mut roots = RootCertStore::empty();
     roots.add(CertificateDer::from(cert.clone())).unwrap();
-    #[cfg(not(feature = "fallible-allocation-v1"))]
-    let client = ClientConfig::builder_with_provider(Arc::new(
-        enclave_os_common::tls_hybrid_kx::default_provider(),
-    ))
-    .with_protocol_versions(&[&rustls::version::TLS13])
-    .unwrap()
-    .with_root_certificates(roots)
-    .with_no_client_auth();
-    #[cfg(feature = "fallible-allocation-v1")]
     let client = {
         crate::client::check_configuration_owner(&roots);
         let bytes = crate::client::tls_configuration_allocation_bytes(name, &roots, None).unwrap();
@@ -178,7 +161,6 @@ fn pair_with_all_pools(
     let session = RaTlsSession::new(server, retained, Some(name.into()), endpoint, lease);
     (
         {
-            #[cfg(feature = "fallible-allocation-v1")]
             {
                 let connection =
                     ClientConnection::new(client.config(), client.server_name(name).unwrap())
@@ -187,16 +169,6 @@ fn pair_with_all_pools(
                 ClientForTest {
                     connection,
                     _retained: client,
-                }
-            }
-            #[cfg(not(feature = "fallible-allocation-v1"))]
-            {
-                ClientForTest {
-                    connection: ClientConnection::new(
-                        Arc::new(client),
-                        ServerName::try_from(name.to_owned()).unwrap(),
-                    )
-                    .unwrap(),
                 }
             }
         },
@@ -236,7 +208,6 @@ fn handshake(client: &mut ClientConnection, session: &mut RaTlsSession) {
     panic!("TLS handshake did not complete within the fixture bound");
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 fn checked_send_transactions() {
     use rustls::internal::send::{connection_snapshot, encrypt_connection, request_refresh};
     let store = CertStore::new();
@@ -303,7 +274,6 @@ fn replacement_during_handshake_requires_a_new_connection() {
 
 #[test]
 fn replacement_rejects_buffered_requests_and_re_attestation() {
-    #[cfg(feature = "fallible-allocation-v1")]
     {
         state_owner_check::check();
         checked_steady_state_backing();
@@ -320,9 +290,7 @@ fn replacement_rejects_buffered_requests_and_re_attestation() {
     )
     .unwrap();
     sealed_config_data::check_in(&raw_pool).unwrap();
-    #[cfg(feature = "fallible-allocation-v1")]
     client_hello_owner_check::check();
-    #[cfg(feature = "fallible-allocation-v1")]
     transcript_owner_check::check();
     streamed_request_preserves_tls_and_following_request();
     checked_plaintext_backing();
@@ -2058,7 +2026,6 @@ fn checked_response_step_policy() {
 
 // The same genuine TLS fixture exercises the opaque top-level config owner.
 fn checked_retained_tls_config() {
-    #[cfg(feature = "fallible-allocation-v1")]
     retained_cache_checks::check();
     use super::retained_tls_config::RetainedTlsConfig;
     let authentication = super::retained_tls_config::ClientAuthentication::Anonymous;
@@ -2119,7 +2086,6 @@ fn checked_retained_tls_config() {
     }
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 mod retained_cache_checks {
     use rustls::server::{ServerSessionMemoryCache, StoresServerSessions};
     use std::alloc::{AllocError, Allocator, Global, Layout};
@@ -2267,7 +2233,6 @@ mod retained_cache_checks {
     }
 }
 
-#[cfg(feature = "fallible-allocation-v1")]
 fn checked_steady_state_backing() {
     let store = CertStore::new();
     register(&store, "state.test");

@@ -1,6 +1,5 @@
 //! Existing Session/SIM owner: current raw v3 and exact decoded backing.
 use super::super::backing::ConfigAllocator;
-#[cfg(feature = "fallible-allocation-v1")]
 use super::ModuleKey;
 use super::SealedConfig;
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -31,7 +30,6 @@ pub(super) fn demand() -> Result<usize, &'static str> {
             .checked_add(ConfigAllocator::key_backing_bytes(length)?)
             .ok_or("decoded key quote overflow")?;
     }
-    #[cfg(feature = "fallible-allocation-v1")]
     {
         use enclave_os_common::allocation::PoolMapAllocator;
         std::collections::BTreeMap::<ModuleKey, super::ModuleEntry, PoolMapAllocator>
@@ -181,7 +179,6 @@ pub(crate) fn check_in(pool: &Arc<AllocationPoolV1>) -> Result<(), &'static str>
     }
     // A fresh map can fund the actual immutable key but not its first node.
     // The consuming insertion refusal must leave no key, credit or wake.
-    #[cfg(feature = "fallible-allocation-v1")]
     {
         let metadata = ConfigAllocator::metadata_bytes()?;
         let capacity = metadata

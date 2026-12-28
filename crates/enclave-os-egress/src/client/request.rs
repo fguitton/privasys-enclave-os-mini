@@ -461,7 +461,7 @@ fn https_request_inner(
     ratls: Option<&RaTlsPolicy>,
     authorize_peer: &mut dyn FnMut(&TlsPeerCertificateChain) -> Result<(), String>,
 ) -> Result<HttpResponse, HttpsFetchError> {
-    #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+    #[cfg(target_vendor = "teaclave")]
     if request.pool.is_none() {
         return Err(HttpsFetchError::new(
             HttpsFetchFailurePhase::RequestRejectedBeforeDispatch,
@@ -507,7 +507,7 @@ fn start_connection(
     server_name: ServerName<'static>,
     pool: Option<&std::sync::Arc<enclave_os_common::allocation::AllocationPoolV1>>,
 ) -> Result<ClientConnection, HttpsFetchError> {
-    #[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+    #[cfg(target_vendor = "teaclave")]
     {
         use enclave_os_common::allocation::LoanAllocator;
         let pool = pool.ok_or_else(|| {
@@ -539,7 +539,7 @@ fn start_connection(
         allocator.activate_release_notification();
         Ok(connection)
     }
-    #[cfg(not(all(feature = "fallible-allocation-v1", target_vendor = "teaclave")))]
+    #[cfg(not(target_vendor = "teaclave"))]
     {
         enclave_os_common::tls_hybrid_kx::with_handshake_budget(pool, || {
             ClientConnection::new(config, server_name)

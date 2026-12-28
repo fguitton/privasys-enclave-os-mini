@@ -4,7 +4,6 @@ mod fault;
 #[cfg(feature = "std")]
 mod growth;
 mod mandatory;
-#[cfg(feature = "fallible-allocation-v1")]
 mod map_allocator;
 /// Pool-bound fallible ordered metadata backing; child admission remains separate.
 pub mod ordered_map;
@@ -13,7 +12,6 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[cfg(feature = "std")]
 pub use growth::{GrowthCreditV1, GrowthLendV1};
 pub use mandatory::{AdmissionV1, MandatoryAuthorityV1, MandatoryTokenV1, ReservedCreditV1};
-#[cfg(feature = "fallible-allocation-v1")]
 pub use map_allocator::PoolMapAllocator;
 
 #[derive(Debug)]
@@ -61,7 +59,6 @@ impl AllocationPoolV1 {
     /// # Errors
     /// Returns None for unavailable metadata geometry, no remaining capacity,
     /// or actual Arc allocation refusal. No pool or partial credit escapes.
-    #[cfg(feature = "fallible-allocation-v1")]
     pub fn try_new_with_release(capacity: usize, released: Option<fn()>) -> Option<Arc<Self>> {
         let root_bytes = shared_allocation_bytes::<Self>()?;
         let available = capacity
@@ -315,7 +312,6 @@ impl<T> SharedAllocationV1<T> {
     }
 }
 /// Failure leaves the original shared value and all its aliases untouched.
-#[cfg(feature = "fallible-allocation-v1")]
 #[derive(Debug)]
 pub enum SharedMutationErrorV1<E> {
     DifferentPool,
@@ -323,7 +319,6 @@ pub enum SharedMutationErrorV1<E> {
     Allocation,
     Clone(E),
 }
-#[cfg(feature = "fallible-allocation-v1")]
 impl<T> SharedAllocationV1<T> {
     /// Reuse a unique payload or independently admit a complete shared copy.
     /// The callback must pay for its own children; this owner pays both Arcs.
@@ -442,7 +437,6 @@ impl<T, C: SharedAllocationCreditV1> SharedAllocationReservationV1<T, C> {
     /// The caller must separately own every child allocation of `value`.
     /// # Errors
     /// Returns allocator refusal after destroying the value and rolling back credit.
-    #[cfg(feature = "fallible-allocation-v1")]
     pub fn try_finish(self, value: T) -> Result<SharedAllocationV1<T, C>, core::alloc::AllocError> {
         let value = self.try_finish_unpublished(value)?;
         value.activate_release_notification();
@@ -453,7 +447,6 @@ impl<T, C: SharedAllocationCreditV1> SharedAllocationReservationV1<T, C> {
     /// the lease before the caller's payload or a retained container is freed.
     /// # Errors
     /// Refuses either real allocator request and refunds the original admission.
-    #[cfg(feature = "fallible-allocation-v1")]
     pub fn try_finish_unpublished(
         self,
         value: T,
@@ -688,7 +681,7 @@ pub(crate) fn check_allocation_owner() {
 }
 
 // The SDK ABI exists only in the explicitly selected, source-verified sysroot.
-#[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+#[cfg(target_vendor = "teaclave")]
 mod escrow;
-#[cfg(all(feature = "fallible-allocation-v1", target_vendor = "teaclave"))]
+#[cfg(target_vendor = "teaclave")]
 pub use escrow::LoanAllocator;

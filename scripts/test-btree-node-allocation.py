@@ -49,7 +49,7 @@ def main():
     manifest = ROOT / 'Cargo.toml'
     functions = runpy.run_path(str(ROOT / 'scripts/run-fallible-btree-cargo.py'))
     common = ['test', '--locked', '--offline', '--manifest-path', str(manifest),
-              '-p', 'enclave-os-common', '--features', 'enclave-os-common/fallible-allocation-v1',
+              '-p', 'enclave-os-common',
               '--test', 'btree_node_allocation']
     record = {'scope': 'native liballoc physical node reservation; no trusted target claim',
               'status': 'FAIL', 'rows': [], 'tests': sorted(EXPECTED)}
