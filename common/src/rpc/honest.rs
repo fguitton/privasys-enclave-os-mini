@@ -10,6 +10,13 @@ use std::vec::Vec;
 
 use super::RpcMethod;
 
+/// The trusted worker orders one bounded ring write with revocation. The
+/// action must run synchronously, at most once, and only while authorized.
+/// No reservation, host notification or response wait runs inside it.
+pub trait ExecutionSendAuthority {
+    fn admit<T>(&self, publish: impl FnOnce() -> T) -> Option<T>;
+}
+
 /// Magic prefix distinguishing bounded Honest frames from legacy Mini RPC.
 pub const HONEST_RPC_MAGIC: [u8; 4] = *b"HRPC";
 /// Frozen first version of the role-owned transport envelope.

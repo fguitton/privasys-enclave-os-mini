@@ -14,10 +14,12 @@ use std::time::{Duration, Instant};
 // Native ABI stubs supply scheduling hints only; no SGX OCALL bridge executes.
 thread_local! {
     static WAIT_RESULT: std::cell::Cell<(u32, i32)> = const { std::cell::Cell::new((0, 0)) };
+    static NOTIFICATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static WAIT_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 #[no_mangle]
 extern "C" fn ocall_notify() -> u32 {
+    NOTIFICATIONS.with(|count| count.set(count.get() + 1));
     0
 }
 
@@ -65,6 +67,7 @@ fn receive(queue: &SpscConsumer) -> Vec<u8> {
 
 pub(super) fn check_synchronous_ownership() {
     check_actual_capacity_refusal();
+    check_delivery_queue_admission();
     check_paid_qe_exchange();
     check_synchronous_pair(false);
     check_synchronous_pair(true);
@@ -86,7 +89,7 @@ fn check_actual_capacity_refusal() {
     assert_eq!(rpc.kv_put(b"t", b"k", &too_large), Err(-22));
     assert!(host_rx.try_recv().is_none());
     assert!(matches!(
-        rpc.try_execution_net_send(3, 8, 7, &too_large),
+        rpc.try_execution_net_send(3, 8, 7, &too_large, &DeliveryQueueAdmission(true)),
         Err(client::PolledExecutionRpcError::InvalidRequest),
     ));
     assert!(host_rx.try_recv().is_none());
@@ -98,6 +101,56 @@ fn check_actual_capacity_refusal() {
     });
     rpc.kv_put(b"t", b"k", b"real bounded value").unwrap();
     host.join().unwrap();
+}
+
+struct DeliveryQueueAdmission(bool);
+
+impl ExecutionSendAuthority for DeliveryQueueAdmission {
+    fn admit<T>(&self, publish: impl FnOnce() -> T) -> Option<T> {
+        let before = NOTIFICATIONS.with(std::cell::Cell::get);
+        let result = self.0.then(publish);
+        assert_eq!(NOTIFICATIONS.with(std::cell::Cell::get), before);
+        result
+    }
+}
+
+fn check_delivery_queue_admission() {
+    use client::PolledExecutionRpcError::{QueueFull, SendRefused};
+
+    let (tx, host_rx) = queue();
+    let (host_tx, rx) = queue();
+    let filler = vec![0x21; tx.max_message_bytes()];
+    tx.try_send(&filler).unwrap();
+    let rpc = client::RpcClient::new(tx, rx);
+    let bytes = b"bounded output";
+    let attempt = |live| rpc.try_execution_net_send(3, 8, 7, bytes, &DeliveryQueueAdmission(live));
+    let notifications = || NOTIFICATIONS.with(std::cell::Cell::get);
+    let initial = notifications();
+    assert!(matches!(attempt(true), Err(QueueFull)));
+    assert_eq!(receive(&host_rx), filler);
+    // Restored queue space grants no authority after withdrawal.
+    assert!(matches!(attempt(false), Err(SendRefused)));
+    assert!(host_rx.try_recv().is_none());
+    assert_eq!(notifications(), initial);
+    for (index, status) in [-11, -125, 0].into_iter().enumerate() {
+        let pending = attempt(true).unwrap();
+        let message = receive(&host_rx);
+        let request = decode_honest_request(&message).unwrap();
+        assert_eq!(request.identity.method, RpcMethod::NetSend);
+        assert_eq!(request.payload, encode_net_send_req(7, bytes).as_slice());
+        let reply = encode_i32(i32::try_from(bytes.len()).unwrap());
+        let payload = if status == 0 { &reply[..] } else { &[] };
+        host_tx
+            .try_send(&encode_honest_response(request.identity, status, payload).unwrap())
+            .unwrap();
+        assert_eq!(
+            rpc.poll_execution_rpc(&pending).unwrap().unwrap().status(),
+            status
+        );
+        assert!(matches!(attempt(false), Err(SendRefused)));
+        assert!(host_rx.try_recv().is_none());
+        assert_eq!(notifications(), initial + index + 1);
+    }
 }
 
 fn check_synchronous_pair(durable_first: bool) {

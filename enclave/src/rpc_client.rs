@@ -183,6 +183,7 @@ impl ExecutionRpcCompletion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolledExecutionRpcError {
     MethodDenied,
+    SendRefused,
     InvalidRequest,
     Busy,
     OperationIdExhausted,
@@ -262,12 +263,19 @@ impl RpcClient {
     //  Polled execution-plane networking
     // ====================================================================
 
+    fn publish_execution(&self, message: &[u8]) -> Result<(), PolledExecutionRpcError> {
+        self.request_tx
+            .try_send(message)
+            .map_err(|_| PolledExecutionRpcError::QueueFull)
+    }
+
     fn try_execution_request(
         &self,
         node_id: u64,
         node_generation: u64,
         method: RpcMethod,
         payload: &[u8],
+        publish: impl FnOnce(&[u8]) -> Result<(), PolledExecutionRpcError>,
     ) -> Result<PendingExecutionRpc, PolledExecutionRpcError> {
         if !rpc::honest_role_allows_method(RpcRole::Execution, method) {
             return Err(PolledExecutionRpcError::MethodDenied);
@@ -296,9 +304,9 @@ impl RpcClient {
             self.release_request(operation_id);
             PolledExecutionRpcError::InvalidRequest
         })?;
-        if self.request_tx.try_send(&message).is_err() {
+        if let Err(error) = publish(&message) {
             self.release_request(operation_id);
-            return Err(PolledExecutionRpcError::QueueFull);
+            return Err(error);
         }
         notify_host();
         Ok(PendingExecutionRpc {
@@ -320,6 +328,7 @@ impl RpcClient {
             node_generation,
             RpcMethod::NetTcpConnect,
             &rpc::encode_net_tcp_connect_req(host, port),
+            |message| self.publish_execution(message),
         )
     }
 
@@ -330,12 +339,18 @@ impl RpcClient {
         node_generation: u64,
         fd: i32,
         bytes: &[u8],
+        authority: &impl rpc::ExecutionSendAuthority,
     ) -> Result<PendingExecutionRpc, PolledExecutionRpcError> {
         self.try_execution_request(
             node_id,
             node_generation,
             RpcMethod::NetSend,
             &rpc::encode_net_send_req(fd, bytes),
+            |message| {
+                authority
+                    .admit(|| self.publish_execution(message))
+                    .ok_or(PolledExecutionRpcError::SendRefused)?
+            },
         )
     }
 
@@ -357,6 +372,7 @@ impl RpcClient {
             node_generation,
             RpcMethod::WorkerStorage,
             &payload,
+            |message| self.publish_execution(message),
         )?;
         pending.empty_reply = match operation {
             Op::Put | Op::DurablePut | Op::PutBatch | Op::Delete => true,
@@ -378,6 +394,7 @@ impl RpcClient {
             node_generation,
             RpcMethod::NetRecv,
             &rpc::encode_net_recv_req(fd, maximum_length),
+            |message| self.publish_execution(message),
         )
     }
 
@@ -393,6 +410,7 @@ impl RpcClient {
             node_generation,
             RpcMethod::NetClose,
             &rpc::encode_net_close_req(fd),
+            |message| self.publish_execution(message),
         )
     }
 
