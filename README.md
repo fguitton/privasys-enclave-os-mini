@@ -148,14 +148,14 @@ route and ALPN in its composition.
 | [ra-tls-clients](https://github.com/Privasys/ra-tls-clients) | RA-TLS client libraries (Go, Python, Rust, TypeScript, C#) |
 | [wasm-app-example](https://github.com/Privasys/wasm-app-example) | Example WASM app + composition crate for Enclave OS |
 | [teaclave-sgx-sdk](https://github.com/Privasys/teaclave-sgx-sdk) | Privasys fork of Teaclave SGX SDK |
-| [wasmtime](https://github.com/Privasys/wasmtime) | Privasys fork of Wasmtime (branch `sgx`, AOT-only) |
+| [honest-wasmtime](https://github.com/fguitton/honest-wasmtime) | [Pinned memory64 profile](docs/memory64-proposal.md), AOT-only in SGX |
 
 ## Third-Party Dependencies
 
 | Dependency | License | Usage |
 |---|---|---|
 | Teaclave SGX SDK (sgx_types, sgx_urts, sgx_tseal, sgx_tse) | Apache 2.0 | Intel SGX enclave SDK bindings (Privasys fork) |
-| wasmtime | Apache 2.0 WITH LLVM-exception | WebAssembly runtime inside SGX (Privasys fork) |
+| wasmtime | Apache 2.0 WITH LLVM-exception | WebAssembly runtime inside SGX (Honest fork) |
 | rocksdb | Apache 2.0 | Host-side key-value store |
 | rustls | Apache 2.0 / MIT / ISC | TLS 1.3 implementation |
 | ring | ISC | Cryptographic primitives (AES-GCM, ECDSA, SHA-256, HMAC) |

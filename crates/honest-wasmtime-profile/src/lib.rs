@@ -60,7 +60,7 @@ pub fn new_store<T: 'static>(engine: &wasmtime::Engine, data: T) -> wasmtime::St
 pub const PROFILE_ID: &str = "honest-s2-x86_64-sgx-memory64-v3";
 /// Pinned Wasmtime source used by both complementary build roles: the
 /// memory64 fork revision that `patches/wasm64/sources.json` pins.
-pub const WASMTIME_COMMIT: &str = "e7f85850c43586e7d4a50a186514782e2abc5b38";
+pub const WASMTIME_COMMIT: &str = "5fffff3e0c6f39571f72ad3201f972e47445e98e";
 /// Explicit AOT target. Supplying it disables host-native feature inference.
 pub const TARGET_TRIPLE: &str = "x86_64-unknown-linux-gnu";
 /// Conservative x86-64 baseline: architectural SSE2 only, no inferred extras.
@@ -72,7 +72,7 @@ pub const WIT_PACKAGE_SHA256: [u8; 32] = [
 ];
 /// Fuel schedule is part of semantic compatibility, not a local tuning knob.
 /// Successful memory growth charges per page after allocation. Refused growth skips that charge.
-pub const FUEL_SCHEDULE_ID: &str = "wasmtime-52-rc1-default-fuel-v3";
+pub const FUEL_SCHEDULE_ID: &str = "wasmtime-52.0.1-default-fuel-v3";
 /// Closed host ABI/linker family selected by WIT v0.2.
 pub const HOST_LINKER_PROFILE_ID: &str = "honest-stage-host-v0.2.0";
 /// Builder/toolchain identity bound by the S2 source lock.
@@ -527,9 +527,9 @@ mod tests {
         assert_eq!(
             profile_digest(),
             [
-                0x92, 0xa6, 0x8d, 0xb2, 0xea, 0x1b, 0x03, 0x2b, 0x43, 0x3d, 0xf2, 0x2b, 0x49, 0x5c,
-                0xd3, 0x85, 0x01, 0x1a, 0x01, 0x5e, 0xaf, 0x36, 0x85, 0x7e, 0xab, 0x31, 0xa2, 0xf5,
-                0x0a, 0x1a, 0x36, 0x91
+                0xf8, 0xee, 0x68, 0x6f, 0x10, 0x02, 0x83, 0x65, 0x33, 0x6b, 0xf7, 0xbf, 0x27, 0x08,
+                0xc4, 0x43, 0x15, 0x3b, 0x56, 0x99, 0x42, 0xde, 0x70, 0x55, 0xa5, 0x59, 0xdd, 0x5e,
+                0x8f, 0x86, 0xb3, 0xfc
             ]
         );
     }

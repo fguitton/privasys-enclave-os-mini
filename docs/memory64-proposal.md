@@ -7,7 +7,7 @@ Both roles must produce the same descriptor bytes. Require the exact
 [acquisition manifest](../patches/wasm64/sources.json) and rebuild all AOT
 artifacts when any of those inputs change.
 
-`wasmtime-52-rc1-default-fuel-v3` identifies this candidate's schedule.
+`wasmtime-52.0.1-default-fuel-v3` identifies the [Wasmtime 52.0.1](https://github.com/bytecodealliance/wasmtime/releases/tag/v52.0.1) schedule.
 Dynamic memory growth charges one unit per page on success. The variable
 charge and checkpoint follow successful growth, so a fuel trap may leave
 memory larger. Failed growth skips the deferred charge. Constant-size bulk

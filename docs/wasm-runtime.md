@@ -31,8 +31,9 @@ access enclave memory, other apps' data, or the enclave's private keys.
 ## Wasmtime
 
 Enclave OS uses [Wasmtime](https://wasmtime.dev/) as the WASM runtime,
-specifically a [Privasys fork](https://github.com/Privasys/wasmtime) on the
-`sgx` branch.
+using the synchronous [Honest fork](https://github.com/fguitton/honest-wasmtime)
+at the exact revision in the [source manifest](../patches/wasm64/sources.json).
+The [memory64 profile](memory64-proposal.md) binds the engine and compiler settings.
 
 ### Why Wasmtime?
 
@@ -50,7 +51,7 @@ The Wasmtime engine inside the enclave is configured for the SGX constraints:
 | Setting | Value | Rationale |
 |---------|-------|-----------|
 | Component Model | enabled | WIT-based typed interfaces |
-| SIMD | enabled | Leverage SGX2 SSE/AVX |
+| SIMD | disabled | Pinned feature set excludes SIMD and relaxed SIMD |
 | Multi-memory | enabled | Component Model requires it |
 | Memory reservation | 4 MiB | Conserves SGX EPC (Enclave Page Cache) |
 | Memory guard size | 64 KiB | No virtual memory overcommit in SGX |
@@ -75,17 +76,11 @@ the C-ABI symbols Wasmtime needs:
 
 ### AOT Compilation
 
-WASM components must be pre-compiled **outside the enclave** using Wasmtime's
-`compile` command (or `Engine::precompile_component()`).  The resulting
-`.cwasm` artifact contains native x86_64 code that can be deserialized
-directly inside the enclave without invoking Cranelift.
-
-```bash
-wasmtime compile my_app.wasm -o my_app.cwasm
-```
-
-**Important:** The `.cwasm` must be produced with matching engine settings
-(same Wasmtime version, same feature flags).
+Compile components outside the enclave with the profile-owned
+[precompiler](../tools/wasm-precompile/). The `.cwasm` file contains native
+x86_64 code. Admission requires the measured image and profile bindings.
+Reproduce the component and AOT files whenever the engine changes. The
+enclave consumes verified artifacts without invoking Cranelift.
 
 ---
 
