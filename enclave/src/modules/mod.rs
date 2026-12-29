@@ -62,6 +62,16 @@ pub fn visit_module_oids(
     Ok(())
 }
 
+/// Visit current node trust OID values of every module.
+pub fn visit_node_trust_oids(
+    visit: &mut enclave_os_common::modules::ModuleOidVisitor<'_>,
+) -> Result<(), enclave_os_common::modules::ModuleOidError> {
+    for module in MODULES.lock().unwrap().iter() {
+        module.node_trust_oids(visit)?;
+    }
+    Ok(())
+}
+
 /// Collect app identities from all registered modules.
 pub fn collect_app_identities() -> Vec<AppIdentity> {
     let mut identities = Vec::new();

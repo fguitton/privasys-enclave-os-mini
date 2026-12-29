@@ -76,9 +76,33 @@ pub fn compute_report_data(spki_der: &[u8], binding: &[u8]) -> [u8; 64] {
     out
 }
 
+/// Push the node trust extensions: the attestation servers hash and every
+/// module's node trust OIDs. Values are read now, so a certificate built for a
+/// connection carries the current trust roots.
+fn push_node_trust(
+    pool: &std::sync::Arc<enclave_os_common::allocation::AllocationPoolV1>,
+    extensions: &mut super::session::certificate_wire::Extensions,
+) -> Result<(), String> {
+    if let Some(h) = enclave_os_common::attestation_servers::hash() {
+        extensions
+            .push(
+                pool,
+                enclave_os_common::oids::ATTESTATION_SERVERS_HASH_OID,
+                &h,
+            )
+            .map_err(String::from)?;
+    }
+    crate::modules::visit_node_trust_oids(&mut |oid, value| {
+        extensions
+            .push(pool, oid, value)
+            .map_err(|_| enclave_os_common::modules::ModuleOidError)
+    })
+    .map_err(|_| String::new())
+}
+
 /// Generate the enclave-wide RA-TLS leaf for `key`, signed by the CA, carrying
-/// the platform OIDs (config Merkle root, attestation servers hash, module
-/// OIDs) and no evidence. Valid from `now` until the key's 24-hour lifetime.
+/// the platform OIDs (config Merkle root, node trust, module OIDs) and no
+/// evidence. Valid from `now` until the key's 24-hour lifetime.
 pub fn generate_ratls_certificate(
     pool: &std::sync::Arc<enclave_os_common::allocation::AllocationPoolV1>,
     ca: &CaContext,
@@ -91,15 +115,7 @@ pub fn generate_ratls_certificate(
             .push(pool, CONFIG_MERKLE_ROOT_OID, root.as_slice())
             .map_err(String::from)?;
     }
-    if let Some(h) = enclave_os_common::attestation_servers::hash() {
-        extensions
-            .push(
-                pool,
-                enclave_os_common::oids::ATTESTATION_SERVERS_HASH_OID,
-                &h,
-            )
-            .map_err(String::from)?;
-    }
+    push_node_trust(pool, &mut extensions)?;
     crate::modules::visit_module_oids(&mut |oid, value| {
         extensions
             .push(pool, oid, value)
@@ -134,7 +150,8 @@ pub fn generate_ratls_certificate(
 /// Generate a per-app RA-TLS leaf for `key`: the app's config Merkle root
 /// (OID 5.1) and its identity extensions (code digest 4.2, key source 6.1,
 /// configuration hash 5.2, app id 4.1, dependency set 7.1, app-defined 5.4.*),
-/// subject CN = app hostname (SNI). No evidence.
+/// subject CN = app hostname (SNI). An attested endpoint also carries its
+/// endpoint identity and the node trust extensions. No evidence.
 pub fn generate_app_certificate(
     pool: &std::sync::Arc<enclave_os_common::allocation::AllocationPoolV1>,
     ca: &CaContext,
@@ -222,6 +239,7 @@ pub fn generate_app_certificate(
                 &endpoint.activation_epoch.to_be_bytes(),
             )
             .map_err(String::from)?;
+        push_node_trust(pool, &mut extensions)?;
     }
 
     let (nb, na) = leaf_validity(key, now)?;

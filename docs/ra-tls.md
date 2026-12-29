@@ -62,10 +62,13 @@ requires a connection-bound quote, use challenge mode.
 
 ## X.509 OID extensions
 
-The enclave-wide leaf can carry a configuration Merkle root, an attestation
-servers hash and module extensions. The SNI-selected per-app leaf can carry its
-own configuration Merkle root, code digest, key source, configuration hash,
-application ID, attested dependency set and app extensions. For app appraisal,
+The enclave-wide leaf can carry a configuration Merkle root, the node trust
+extensions and module extensions. The node trust extensions are the attestation
+servers hash and each module's `node_trust_oids`, such as the egress CA bundle
+digest. The SNI-selected per-app leaf can carry its own configuration Merkle
+root, code digest, key source, configuration hash, application ID, attested
+dependency set and app extensions. An attested endpoint leaf also carries its
+endpoint identity and the node trust extensions, read when the leaf is built. For app appraisal,
 verify the quote against the per-app leaf selected during TLS and check that
 leaf's required claims under the app's policy.
 

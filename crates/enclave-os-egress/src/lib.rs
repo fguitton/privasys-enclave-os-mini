@@ -232,7 +232,7 @@ impl EnclaveModule for EgressModule {
         }]
     }
 
-    fn custom_oids(
+    fn node_trust_oids(
         &self,
         visit: &mut enclave_os_common::modules::ModuleOidVisitor<'_>,
     ) -> Result<(), enclave_os_common::modules::ModuleOidError> {

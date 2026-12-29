@@ -93,7 +93,11 @@ pub trait EnclaveModule: Send + Sync {
     fn config_leaves(&self) -> Vec<ConfigLeaf> { Vec::new() }
 
     /// Custom X.509 OID extensions for the enclave-wide RA-TLS certificate.
-    fn custom_oids(&self) -> Vec<ModuleOid> { Vec::new() }
+    fn custom_oids(&self, visit: &mut ModuleOidVisitor<'_>) -> Result<(), ModuleOidError> { Ok(()) }
+
+    /// Node trust OIDs (egress CA bundle, peer TLS roots digests): in the
+    /// enclave-wide certificate and every attested endpoint certificate.
+    fn node_trust_oids(&self, visit: &mut ModuleOidVisitor<'_>) -> Result<(), ModuleOidError> { Ok(()) }
 
     /// Per-app identities for SNI-routed X.509 certificates.
     fn app_identities(&self) -> Vec<AppIdentity> { Vec::new() }

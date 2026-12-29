@@ -331,8 +331,16 @@ pub trait EnclaveModule: Send + Sync {
         Vec::new()
     }
 
-    /// Custom X.509 OIDs to embed in RA-TLS certificates.
+    /// Custom X.509 OIDs to embed in the enclave-wide RA-TLS certificate.
     fn custom_oids(&self, _visit: &mut ModuleOidVisitor<'_>) -> Result<(), ModuleOidError> {
+        Ok(())
+    }
+
+    /// Node trust OIDs: digests of the roots this node trusts (an egress CA
+    /// bundle, peer TLS roots). They describe the node, not one service, so
+    /// they go into the enclave-wide certificate and every attested endpoint
+    /// certificate. An OID belongs to exactly one of the two hooks.
+    fn node_trust_oids(&self, _visit: &mut ModuleOidVisitor<'_>) -> Result<(), ModuleOidError> {
         Ok(())
     }
 
