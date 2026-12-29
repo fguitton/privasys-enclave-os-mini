@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "cranelift-bforest"
-version = "0.139.0-rc.1"
+version = "0.139.1"
 dependencies = [
  "cranelift-entity",
  "wasmtime-internal-core",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "cranelift-bitset"
-version = "0.139.0-rc.1"
+version = "0.139.1"
 dependencies = [
  "serde",
  "serde_derive",
@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "cranelift-entity"
-version = "0.139.0-rc.1"
+version = "0.139.1"
 dependencies = [
  "cranelift-bitset",
  "serde",
@@ -999,7 +999,7 @@ dependencies = [
 
 [[package]]
 name = "pulley-interpreter"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 dependencies = [
  "cranelift-bitset",
  "pulley-macros",
@@ -1008,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "pulley-macros"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1529,7 +1529,7 @@ dependencies = [
 
 [[package]]
 name = "wasmtime"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 dependencies = [
  "addr2line",
  "bitflags",
@@ -1568,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "wasmtime-environ"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 dependencies = [
  "anyhow",
  "cpp_demangle",
@@ -1592,7 +1592,7 @@ dependencies = [
 
 [[package]]
 name = "wasmtime-internal-component-macro"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 dependencies = [
  "anyhow",
  "proc-macro2",
@@ -1605,11 +1605,11 @@ dependencies = [
 
 [[package]]
 name = "wasmtime-internal-component-util"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 
 [[package]]
 name = "wasmtime-internal-core"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 dependencies = [
  "hashbrown",
  "libm",
@@ -1618,7 +1618,7 @@ dependencies = [
 
 [[package]]
 name = "wasmtime-internal-fiber"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 dependencies = [
  "cc",
  "libc",
@@ -1630,7 +1630,7 @@ dependencies = [
 
 [[package]]
 name = "wasmtime-internal-jit-debug"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 dependencies = [
  "cc",
  "wasmtime-internal-versioned-export-macros",
@@ -1638,7 +1638,7 @@ dependencies = [
 
 [[package]]
 name = "wasmtime-internal-jit-icache-coherence"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 dependencies = [
  "libc",
  "wasmtime-internal-core",
@@ -1647,7 +1647,7 @@ dependencies = [
 
 [[package]]
 name = "wasmtime-internal-unwinder"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 dependencies = [
  "log",
  "object",
@@ -1656,7 +1656,7 @@ dependencies = [
 
 [[package]]
 name = "wasmtime-internal-versioned-export-macros"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "wasmtime-internal-wit-bindgen"
-version = "52.0.0-rc.1"
+version = "52.0.1"
 dependencies = [
  "anyhow",
  "bitflags",
