@@ -27,14 +27,14 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-const APP_NAME: &str = "honest-f0-opaque";
+const APP_NAME: &str = "honest-opaque-version";
 const EXPECTED_RESPONSE: &str = "honest-opaque-fixture/0.1.0";
-const M0_WORKFLOW_MANIFEST_DIGEST: &str =
+const WORKFLOW_MANIFEST_DIGEST: &str =
     "953eff6856105cf5e1ab77b94b94ceaf7c8d4c45a84f9ea590f6a506636dd3bd";
-const M0_ENDPOINT_MANIFEST_ID: [u8; 16] = [
+const ENDPOINT_MANIFEST_ID: [u8; 16] = [
     0xb9, 0x87, 0xc6, 0x95, 0xfb, 0x26, 0xa8, 0x94, 0xfe, 0x3e, 0xbc, 0x20, 0x30, 0xb0, 0xca, 0xa4,
 ];
-const M0_ENDPOINT_MANIFEST_DIGEST: &str =
+const ENDPOINT_MANIFEST_DIGEST: &str =
     "e8efa235f99af54f62df39e2930a89f85d57865bede204594dc6b4454917b8e3";
 
 static SOCKETS: OnceLock<Mutex<HashMap<i32, TcpStream>>> = OnceLock::new();
@@ -391,13 +391,13 @@ fn endpoint_request_identity_from_path(
 ) -> Result<EndpointRequestIdentity, String> {
     let Some(path) = path else {
         return Ok(EndpointRequestIdentity {
-            endpoint_manifest_id: M0_ENDPOINT_MANIFEST_ID.to_vec(),
-            endpoint_manifest_digest: decode_mrenclave(M0_ENDPOINT_MANIFEST_DIGEST)?.to_vec(),
+            endpoint_manifest_id: ENDPOINT_MANIFEST_ID.to_vec(),
+            endpoint_manifest_digest: decode_mrenclave(ENDPOINT_MANIFEST_DIGEST)?.to_vec(),
             endpoint_id: vec![0x43; 16],
             operation_id: vec![0x45; 16],
             workflow_generation_id: vec![0x46; 16],
             workflow_id: vec![0x40; 16],
-            workflow_manifest_digest: decode_mrenclave(M0_WORKFLOW_MANIFEST_DIGEST)?.to_vec(),
+            workflow_manifest_digest: decode_mrenclave(WORKFLOW_MANIFEST_DIGEST)?.to_vec(),
         });
     };
     let body: Value = serde_json::from_slice(
@@ -694,12 +694,12 @@ fn run() -> Result<(), String> {
             "schema": "honest.document-28.proposal-identity-join.v2",
             "idempotency_id": hex(&args.work_id),
             "endpoint_id": "43434343434343434343434343434343",
-            "endpoint_manifest_id": hex(&M0_ENDPOINT_MANIFEST_ID),
-            "endpoint_manifest_digest": M0_ENDPOINT_MANIFEST_DIGEST,
+            "endpoint_manifest_id": hex(&ENDPOINT_MANIFEST_ID),
+            "endpoint_manifest_digest": ENDPOINT_MANIFEST_DIGEST,
             "operation_id": "45454545454545454545454545454545",
             "workflow_generation_id": "46464646464646464646464646464646",
             "workflow_id": "40404040404040404040404040404040",
-            "workflow_manifest_digest": M0_WORKFLOW_MANIFEST_DIGEST,
+            "workflow_manifest_digest": WORKFLOW_MANIFEST_DIGEST,
         }))
         .map_err(|error| format!("failed to encode endpoint request: {error}"))?;
         if args.endpoint_submit_only {
@@ -730,7 +730,7 @@ fn run() -> Result<(), String> {
         if response.get("status") != Some(&Value::String("in-wasm-result".into()))
             || response.get("canonical_result_hex") != Some(&Value::String("44cd091c00".into()))
             || response.get("endpoint_manifest_digest")
-                != Some(&Value::String(M0_ENDPOINT_MANIFEST_DIGEST.into()))
+                != Some(&Value::String(ENDPOINT_MANIFEST_DIGEST.into()))
             || ticket_evidence.len() != 64
             || !ticket_evidence.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
@@ -758,7 +758,7 @@ fn run() -> Result<(), String> {
     }
     if args.health_only {
         println!(
-            "F0 RA-TLS HEALTH PASS: assurance=sgx_hardware \
+            "Mini RA-TLS HEALTH PASS: assurance=sgx_hardware \
              appraisal=intel-dcap-qvl-pccs"
         );
         return Ok(());
@@ -786,7 +786,7 @@ fn run() -> Result<(), String> {
         || load.pointer("/app/name") != Some(&Value::String(APP_NAME.into()))
     {
         return Err(format!(
-            "wasm_load did not admit the expected F0 app: {load}"
+            "wasm_load did not admit the expected opaque fixture: {load}"
         ));
     }
 
@@ -810,13 +810,13 @@ fn run() -> Result<(), String> {
         }],
     });
     if call != expected {
-        return Err("wasm_call response failed the exact F0 oracle".into());
+        return Err("wasm_call response failed the exact version oracle".into());
     }
 
     let cwasm_digest = Sha256::digest(&cwasm);
     let response_digest = Sha256::digest(EXPECTED_RESPONSE.as_bytes());
     println!(
-        "F0 PASS: assurance=sgx_hardware path=https/challenge-ratls/upstream-wasm \
+        "Mini RA-TLS PASS: assurance=sgx_hardware path=https/challenge-ratls/upstream-wasm \
          appraisal=intel-dcap-qvl-pccs cwasm_sha256={} response_sha256={}",
         hex(&cwasm_digest),
         hex(&response_digest),
@@ -826,7 +826,7 @@ fn run() -> Result<(), String> {
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("F0 FAIL: {error}");
+        eprintln!("Mini RA-TLS FAIL: {error}");
         std::process::exit(1);
     }
 }

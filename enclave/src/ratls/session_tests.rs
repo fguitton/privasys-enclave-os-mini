@@ -820,7 +820,7 @@ fn revocation_prevents_response_after_dispatch_but_preserves_other_workloads() {
 fn checked_mutation_response_completion() {
     let store = CertStore::new();
     let name = "mutation.test";
-    // F0's platform session loads a different app hostname during dispatch.
+    // The platform session loads a different app hostname during dispatch.
     let (mut client, mut session) = pair(&store, name);
     handshake(&mut client, &mut session);
     write_requests(

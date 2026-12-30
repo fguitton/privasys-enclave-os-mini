@@ -73,7 +73,7 @@ pub struct ConfigEntry {
     pub oid: Option<&'static [u64]>,
 }
 
-/// S1-activated workflow endpoint identity projected into an SNI leaf.
+/// activated workflow endpoint identity projected into an SNI leaf.
 ///
 /// The certificate carries this identity as evidence. It remains inert until
 /// an adopter compares it with current replicated state.
@@ -99,7 +99,7 @@ pub struct AppIdentity {
     pub hostname: String,
     /// Configuration entries for this app's Merkle tree.
     pub config: Vec<ConfigEntry>,
-    /// Optional S1-activated workflow endpoint projected into this leaf.
+    /// Optional activated workflow endpoint projected into this leaf.
     pub attested_endpoint: Option<AttestedEndpointIdentity>,
 }
 

@@ -2,14 +2,14 @@
 # Licensed under the GNU Affero General Public License v3.0. See LICENSE file for details.
 
 [package]
-name = "f0-ratls-client"
+name = "mini-attestation-client"
 version = "0.1.0"
 edition = "2021"
 license = "AGPL-3.0"
-description = "Challenge-bound RA-TLS client for the F0 SGX hardware gate"
+description = "Challenge-bound RA-TLS client for the upstream Mini SGX hardware gate"
 
 [[bin]]
-name = "f0-ratls-client"
+name = "mini-attestation-client"
 path = "src/main.rs"
 
 [dependencies]

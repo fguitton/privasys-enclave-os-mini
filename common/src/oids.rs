@@ -189,11 +189,11 @@ pub const ATTESTED_DEPENDENCY_SET_OID_STR: &str = "1.3.6.1.4.1.65230.7.1";
 // 7.100.* throughout this composition and its verifiers; app-writable 5.4.*
 // extensions cannot replace these fields. This is not an upstream allocation.
 
-/// S1-activated endpoint-manifest ID — `1.3.6.1.4.1.65230.7.100.1`.
+/// Activated endpoint-manifest ID — `1.3.6.1.4.1.65230.7.100.1`.
 pub const HONEST_ENDPOINT_MANIFEST_ID_OID: &[u64] = &[1, 3, 6, 1, 4, 1, 65230, 7, 100, 1];
 pub const HONEST_ENDPOINT_MANIFEST_ID_OID_STR: &str = "1.3.6.1.4.1.65230.7.100.1";
 
-/// S1-activated endpoint-manifest digest — `1.3.6.1.4.1.65230.7.100.2`.
+/// Activated endpoint-manifest digest — `1.3.6.1.4.1.65230.7.100.2`.
 pub const HONEST_ENDPOINT_MANIFEST_DIGEST_OID: &[u64] = &[1, 3, 6, 1, 4, 1, 65230, 7, 100, 2];
 pub const HONEST_ENDPOINT_MANIFEST_DIGEST_OID_STR: &str = "1.3.6.1.4.1.65230.7.100.2";
 
@@ -221,7 +221,7 @@ pub const HONEST_ENDPOINT_ID_OID_STR: &str = "1.3.6.1.4.1.65230.7.100.7";
 pub const HONEST_OPERATION_ID_OID: &[u64] = &[1, 3, 6, 1, 4, 1, 65230, 7, 100, 8];
 pub const HONEST_OPERATION_ID_OID_STR: &str = "1.3.6.1.4.1.65230.7.100.8";
 
-/// Immutable M0 workflow-generation identity — `1.3.6.1.4.1.65230.7.100.9`.
+/// Immutable workflow-generation identity — `1.3.6.1.4.1.65230.7.100.9`.
 pub const HONEST_WORKFLOW_GENERATION_ID_OID: &[u64] = &[1, 3, 6, 1, 4, 1, 65230, 7, 100, 9];
 pub const HONEST_WORKFLOW_GENERATION_ID_OID_STR: &str = "1.3.6.1.4.1.65230.7.100.9";
 

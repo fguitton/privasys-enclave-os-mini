@@ -184,7 +184,7 @@ pub struct AppCertData {
     ///
     /// Each tuple is `(OID arc sequence, raw value bytes)`.
     pub oid_extensions: Vec<(&'static [u64], Vec<u8>)>,
-    /// S1-activated workflow identity selected with this SNI leaf.
+    /// activated workflow identity selected with this SNI leaf.
     pub attested_endpoint: Option<AttestedEndpointIdentity>,
 }
 
@@ -199,7 +199,7 @@ struct RegisteredApp {
     merkle_root: [u8; 32],
     /// Direct OID extensions from config entries.
     oid_extensions: Vec<(&'static [u64], Vec<u8>)>,
-    /// S1-activated workflow identity selected with this SNI leaf.
+    /// activated workflow identity selected with this SNI leaf.
     attested_endpoint: Option<AttestedEndpointIdentity>,
     /// Leaf manifest entries `(key, hash)` for auditing.
     #[allow(dead_code)]
