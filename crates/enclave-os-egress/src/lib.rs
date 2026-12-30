@@ -52,7 +52,7 @@
 //! ```
 
 #![feature(allocator_api)]
-#[cfg_attr(test, feature(btreemap_alloc))]
+#![cfg_attr(test, feature(btreemap_alloc))]
 
 pub mod attestation;
 pub mod client;
