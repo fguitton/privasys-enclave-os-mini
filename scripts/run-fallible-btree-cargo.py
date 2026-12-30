@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import runpy
-import shlex
 import shutil
 import subprocess
 import tomllib
@@ -87,9 +86,7 @@ def acquire(compiler, build_root):
             compiler_wrapper = functions['sysroot_view'](original, owned / 'library', owned / 'sysroot', compiler)
             rustdoc = configured('rustdoc')
             document_wrapper = owned / 'rustdoc'
-            document_wrapper.write_text('#!/bin/sh\nexec ' + shlex.quote(str(rustdoc))
-                                        + ' --sysroot ' + shlex.quote(str(owned / 'sysroot')) + ' "$@"\n')
-            document_wrapper.chmod(0o755)
+            functions['tool_wrapper'](document_wrapper, rustdoc, owned / 'sysroot')
             record = {'identity': identity, 'host': host,
                       'rustc_sha256': digest(compiler_wrapper), 'rustdoc_sha256': digest(document_wrapper),
                       'source_receipt_sha256': digest(owned / 'source-receipt.json')}

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import stat
+import shlex
 from pathlib import Path
 import shutil
 import subprocess
@@ -102,6 +103,14 @@ def prepare(source, destination):
     return receipt
 
 
+def tool_wrapper(wrapper, tool, sysroot):
+    # Dash drops Cargo variables with hyphenated binary names on exec.
+    # Bash preserves them. Privileged mode ignores inherited shell startup hooks.
+    wrapper.write_text('#!/bin/bash -p\nexec ' + shlex.quote(str(tool))
+                       + ' --sysroot ' + shlex.quote(str(sysroot)) + ' "$@"\n')
+    wrapper.chmod(0o755)
+
+
 def sysroot_view(original, library, destination, compiler):
     if destination.exists() or destination.is_symlink():
         raise ValueError('sysroot view must be new')
@@ -122,10 +131,7 @@ def sysroot_view(original, library, destination, compiler):
     (rust / 'library').symlink_to(library)
     wrapper = destination.parent / 'rustc'
     # Preserve the configured executable's argv[0], including rustup dispatch.
-    import shlex
-    wrapper.write_text('#!/bin/sh\nexec ' + shlex.quote(str(compiler))
-                       + ' --sysroot ' + shlex.quote(str(destination)) + ' "$@"\n')
-    wrapper.chmod(0o755)
+    tool_wrapper(wrapper, compiler, destination)
     result = subprocess.check_output([str(wrapper), '--print', 'sysroot'], text=True).strip()
     if Path(result) != destination:
         raise ValueError('compiler did not select owned sysroot')
