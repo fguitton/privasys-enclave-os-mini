@@ -69,7 +69,15 @@ impl InterruptibleBlockingNetIo for Wire {
     }
     fn close(&mut self, fd: i32) {
         assert_eq!(fd, 1);
-        self.stream.take();
+        let stream = self.stream.take().unwrap();
+        if self.interrupt {
+            // Drain pending TLS tickets on the loopback peer. Closing with
+            // unread bytes resets TCP and can discard the admitted prefix.
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+            let mut pending = stream.take(super::super::TLS_OUTPUT_WINDOW as u64);
+            let drained = std::io::copy(&mut pending, &mut std::io::sink()).unwrap();
+            assert!(drained < super::super::TLS_OUTPUT_WINDOW as u64);
+        }
         self.closed = true;
     }
 }
@@ -126,8 +134,6 @@ pub(super) fn check_authorization_boundary() {
                     Ok(0) => break,
                     Ok(n) => request.extend_from_slice(&bytes[..n]),
                     Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                    Err(error) if scenario == 4
-                        && error.kind() == std::io::ErrorKind::ConnectionReset => break,
                     Err(error) => panic!("loopback TLS server: {error}"),
                 }
                 if request.ends_with(b"protected output") {
@@ -243,6 +249,7 @@ pub(super) fn check_authorization_boundary() {
                 assert!(result.unwrap_err().request_may_have_been_dispatched());
                 let start = received.windows(4).position(|v| v == b"\r\n\r\n").unwrap() + 4;
                 assert_eq!(wire.admitted, super::super::TLS_PLAINTEXT_WINDOW);
+                assert_eq!(received.len() - start, wire.admitted);
                 assert_eq!(&received[start..], &body[..wire.admitted]);
             }
             _ => unreachable!(),
