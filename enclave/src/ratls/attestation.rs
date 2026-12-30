@@ -349,7 +349,7 @@ fn generate_sgx_quote_paid(
     report_data: &[u8; 64],
 ) -> Result<super::session::retained_quote::RetainedQuote, String> {
     use sgx_types::types::{Report, ReportData, TargetInfo};
-    let rpc = crate::rpc_client_ref();
+    let rpc = crate::control_rpc_client_ref();
     let target: TargetInfo = rpc
         .with_qe_target_info(pool, |bytes| {
             if bytes.len() != core::mem::size_of::<TargetInfo>() {
@@ -418,7 +418,7 @@ fn generate_sgx_quote_paid(
 fn generate_sgx_quote(report_data: &[u8; 64]) -> Result<Vec<u8>, String> {
     use sgx_types::types::{ReportData, TargetInfo};
 
-    let rpc = crate::rpc_client_ref();
+    let rpc = crate::control_rpc_client_ref();
 
     // Phase 1: Get QE target info from the host (via DCAP QL)
     let target_info_bytes = rpc
@@ -516,7 +516,7 @@ pub fn quote_binding_nonce(nonce: &[u8]) -> Result<Vec<u8>, String> {
 pub fn self_mrenclave() -> Result<[u8; 32], String> {
     use sgx_types::types::{ReportData, TargetInfo};
 
-    let rpc = crate::rpc_client_ref();
+    let rpc = crate::control_rpc_client_ref();
     let target_info_bytes = rpc
         .qe_get_target_info()
         .map_err(|e| format!("QeGetTargetInfo RPC failed: status={}", e))?;
