@@ -76,7 +76,7 @@ pub const FUEL_SCHEDULE_ID: &str = "wasmtime-52.0.1-default-fuel-v3";
 /// Closed host ABI/linker family selected by WIT v0.2.
 pub const HOST_LINKER_PROFILE_ID: &str = "honest-stage-host-v0.2.0";
 /// Builder/toolchain identity bound by the S2 source lock.
-pub const BUILDER_PROFILE_ID: &str = "honest-m0-pinned-component-memory64-aot-v2";
+pub const BUILDER_PROFILE_ID: &str = include_str!("builder-profile.txt");
 
 /// Exact enabled `wasmparser::WasmFeatures` bits for the pinned Wasmtime.
 ///
