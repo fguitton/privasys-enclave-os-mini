@@ -126,6 +126,8 @@ pub(super) fn check_authorization_boundary() {
                     Ok(0) => break,
                     Ok(n) => request.extend_from_slice(&bytes[..n]),
                     Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                    Err(error) if scenario == 4
+                        && error.kind() == std::io::ErrorKind::ConnectionReset => break,
                     Err(error) => panic!("loopback TLS server: {error}"),
                 }
                 if request.ends_with(b"protected output") {

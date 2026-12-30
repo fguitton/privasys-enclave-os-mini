@@ -377,7 +377,10 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
 
     // Live egress hybrid handshake connection-budget charging, exhaustion at
     // limit - 1, early-drop release, and completion release.
-    let kx_start = enclave_os_common::tls_hybrid_kx::hybrid_kx_client_start_bytes();
+    let config = crate::client::tls_configuration_allocation_bytes(
+        "v2.test", &identity.roots(), Some(&classical_policy()),
+    ).unwrap();
+    let client_start = config + enclave_os_common::tls_hybrid_kx::hybrid_kx_client_start_bytes();
     let kx_complete = enclave_os_common::tls_hybrid_kx::hybrid_kx_client_complete_bytes();
     let hybrid_server_cfg = Arc::new(
         ServerConfig::builder_with_provider(Arc::new(
@@ -393,9 +396,9 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
         .unwrap(),
     );
 
-    // 1. Refusal at kx_start - 1 leaves zero credit charged.
+    // 1. Refusal at client_start - 1 leaves zero credit charged.
     let short_start_pool =
-        enclave_os_common::allocation::AllocationPoolV1::new(kx_start - 1).unwrap();
+        enclave_os_common::allocation::AllocationPoolV1::new(client_start - 1).unwrap();
     assert!(IncrementalTlsClient::new(
         "v2.test",
         &identity.roots(),
@@ -405,8 +408,8 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
     .is_err());
     assert_eq!(short_start_pool.used(), 0);
 
-    // 2. Exact kx_start holds active credit during ClientHello and releases on early drop.
-    let start_only_pool = enclave_os_common::allocation::AllocationPoolV1::new(kx_start).unwrap();
+    // 2. Exact client_start holds active credit during ClientHello and releases on early drop.
+    let start_only_pool = enclave_os_common::allocation::AllocationPoolV1::new(client_start).unwrap();
     let early_drop_client = IncrementalTlsClient::new(
         "v2.test",
         &identity.roots(),
@@ -414,14 +417,14 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
         Some(start_only_pool.clone()),
     )
     .unwrap();
-    assert_eq!(start_only_pool.used(), kx_start);
+    assert_eq!(start_only_pool.used(), client_start);
     drop(early_drop_client);
     assert_eq!(start_only_pool.used(), 0);
 
-    // 3. Budget of kx_start + kx_complete - 1 refuses ServerHello completion and
+    // 3. Budget of client_start + kx_complete - 1 refuses ServerHello completion and
     // releases all credit when the failed client drops.
     let short_complete_pool =
-        enclave_os_common::allocation::AllocationPoolV1::new(kx_start + kx_complete - 1).unwrap();
+        enclave_os_common::allocation::AllocationPoolV1::new(client_start + kx_complete - 1).unwrap();
     let mut short_client = IncrementalTlsClient::new(
         "v2.test",
         &identity.roots(),
@@ -429,7 +432,7 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
         Some(short_complete_pool.clone()),
     )
     .unwrap();
-    assert_eq!(short_complete_pool.used(), kx_start);
+    assert_eq!(short_complete_pool.used(), client_start);
     let mut short_server = ServerConnection::new(hybrid_server_cfg.clone()).unwrap();
     let client_hello = short_client.collect_tls_output().unwrap();
     short_server
@@ -447,7 +450,7 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
     drop(short_client);
     assert_eq!(short_complete_pool.used(), 0);
 
-    // 4. Budget of kx_start + kx_complete completes live 0x11ec handshake and
+    // 4. Budget of client_start + kx_complete completes live 0x11ec handshake and
     // releases all hybrid key-exchange credit back to zero.
     // The rustls callback releases its published active holder on completion.
     // At that instant rustls still owns the raw secret returned by the trait.
@@ -466,7 +469,7 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
         });
     }
     let full_kx_pool =
-        Pool::new_with_release(kx_start + kx_complete, Some(observe_release)).unwrap();
+        Pool::new_with_release(client_start + kx_complete, Some(observe_release)).unwrap();
     let mut full_client = IncrementalTlsClient::new(
         "v2.test",
         &identity.roots(),
@@ -474,7 +477,7 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
         Some(full_kx_pool.clone()),
     )
     .unwrap();
-    assert_eq!(full_kx_pool.used(), kx_start);
+    assert_eq!(full_kx_pool.used(), client_start);
     let mut full_server = ServerConnection::new(hybrid_server_cfg).unwrap();
     let hello = full_client.collect_tls_output().unwrap();
     full_server
@@ -500,15 +503,17 @@ fn live_exporter_binds_evidence_and_replay_cannot_open_application_writes() {
     WATCHED.with(|slot| *slot.borrow_mut() = Some(std::sync::Arc::downgrade(&full_kx_pool)));
     RELEASED_AT.with(|events| events.borrow_mut().clear());
     full_client.feed_tls_bytes(server_hello).unwrap();
-    RELEASED_AT.with(|events| assert_eq!(events.borrow().as_slice(), [kx_complete, 0]));
+    RELEASED_AT.with(|events| assert_eq!(events.borrow().as_slice(), [config + kx_complete, config]));
     WATCHED.with(|slot| *slot.borrow_mut() = None);
     full_client.feed_tls_bytes(remaining).unwrap();
     let _full_req = request(&mut full_client, &mut full_server);
     assert_eq!(
         full_kx_pool.used(),
-        0,
-        "completed live hybrid egress handshake must release active key-exchange credit"
+        config,
+        "only the retained configuration remains after key exchange"
     );
+    drop(full_client);
+    assert_eq!(full_kx_pool.used(), 0);
 }
 
 #[test]
