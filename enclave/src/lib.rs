@@ -249,11 +249,6 @@ pub fn try_state() -> Option<&'static Mutex<EnclaveState>> {
     ENCLAVE_STATE.get()
 }
 
-/// Compatibility accessor for Mini modules, which always use control RPC.
-pub fn rpc_client_ref() -> &'static RpcClient {
-    control_rpc_client_ref()
-}
-
 /// Get the control-plane RPC client.
 pub fn control_rpc_client_ref() -> &'static RpcClient {
     CONTROL_RPC_CLIENT

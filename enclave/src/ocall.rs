@@ -108,7 +108,7 @@ pub fn untrusted_monotonic_millis() -> Result<u64, UntrustedMonotonicClockError>
 
 /// Access the control RPC client (set during `ecall_init_control_channel`).
 fn rpc() -> &'static RpcClient {
-    crate::rpc_client_ref()
+    crate::control_rpc_client_ref()
 }
 
 // ==========================================================================
