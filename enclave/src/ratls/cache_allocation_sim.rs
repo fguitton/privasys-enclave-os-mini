@@ -431,6 +431,10 @@ fn check_sync_origin(pool: &Arc<AllocationPoolV1>) -> Result<(), &'static str> {
         retained: usize,
     }
     impl InterruptibleBlockingNetIo for RefuseTls<'_> {
+        fn admit_body_window(&mut self, _: usize, _: usize) -> Result<(), i32> {
+            Ok(())
+        }
+
         fn tcp_connect(&mut self, _host: &str, _port: u16) -> Result<i32, i32> {
             self.connects += 1;
             Ok(23)

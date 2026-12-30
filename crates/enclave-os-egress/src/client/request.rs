@@ -213,6 +213,11 @@ impl fmt::Debug for TlsPeerCertificateChain {
 /// TCP operations required by the HTTPS client. Implementations are expected
 /// to make every call fence-aware and interruptible.
 pub trait InterruptibleBlockingNetIo {
+    /// Authorize the next plaintext body range after the prior range has
+    /// drained. Headers, handshakes and bodyless requests consume no range.
+    /// # Errors
+    /// A refusal stops this connection before TLS takes the next bytes.
+    fn admit_body_window(&mut self, offset: usize, length: usize) -> Result<(), i32>;
     fn tcp_connect(&mut self, host: &str, port: u16) -> Result<i32, i32>;
     fn send(&mut self, fd: i32, bytes: &[u8]) -> Result<usize, i32>;
     fn recv(&mut self, fd: i32, out: &mut [u8]) -> Result<usize, i32>;
@@ -309,6 +314,10 @@ impl BoundedHttpsRequest {
 pub struct GlobalOcallNetIo;
 
 impl InterruptibleBlockingNetIo for GlobalOcallNetIo {
+    fn admit_body_window(&mut self, _: usize, _: usize) -> Result<(), i32> {
+        Ok(())
+    }
+
     fn tcp_connect(&mut self, host: &str, port: u16) -> Result<i32, i32> {
         ocall::net_tcp_connect(host, port)
     }
@@ -606,11 +615,20 @@ fn https_request_connected(
         )
     })?;
 
-    for chunk in request
-        .head
-        .chunks(TLS_PLAINTEXT_WINDOW)
-        .chain(request.body.chunks(TLS_PLAINTEXT_WINDOW))
-    {
+    let headers = request.head.chunks(TLS_PLAINTEXT_WINDOW).map(|chunk| (None, chunk));
+    let body = request.body.chunks(TLS_PLAINTEXT_WINDOW).enumerate()
+        .map(|(index, chunk)| (Some(index * TLS_PLAINTEXT_WINDOW), chunk));
+    for (offset, chunk) in headers.chain(body) {
+        if let Some(offset) = offset {
+            io.admit_body_window(offset, chunk.len()).map_err(|_| {
+                HttpsFetchError::after_dispatch(
+                    HttpsFetchFailurePhase::AmbiguousAfterDispatch,
+                    tls_peer,
+                    &tls_peer_chain,
+                    "body authorization refused",
+                )
+            })?;
+        }
         tls_conn.writer().write_all(chunk).map_err(|error| {
             HttpsFetchError::after_dispatch(
                 HttpsFetchFailurePhase::AmbiguousAfterDispatch,
@@ -1157,6 +1175,10 @@ mod tests {
     }
 
     impl InterruptibleBlockingNetIo for FailingInjectedIo {
+        fn admit_body_window(&mut self, _: usize, _: usize) -> Result<(), i32> {
+            Ok(())
+        }
+
         fn tcp_connect(&mut self, host: &str, port: u16) -> Result<i32, i32> {
             assert_eq!(host, "fixture.test");
             assert_eq!(port, 8443);

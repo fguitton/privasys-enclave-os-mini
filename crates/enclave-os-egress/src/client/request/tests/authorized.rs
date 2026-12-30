@@ -21,8 +21,20 @@ struct Wire {
     sends: usize,
     maximum_send: usize,
     maximum_receive: usize,
+    admitted: usize,
+    interrupt: bool,
 }
 impl InterruptibleBlockingNetIo for Wire {
+    fn admit_body_window(&mut self, offset: usize, length: usize) -> Result<(), i32> {
+        assert_eq!(offset, self.admitted);
+        assert!((1..=super::super::TLS_PLAINTEXT_WINDOW).contains(&length));
+        if self.interrupt && offset != 0 {
+            return Err(-1);
+        }
+        self.admitted += length;
+        Ok(())
+    }
+
     fn tcp_connect(&mut self, host: &str, port: u16) -> Result<i32, i32> {
         assert_eq!(host, "authorized.test");
         assert_eq!(port, self.port);
@@ -89,9 +101,9 @@ pub(super) fn check_authorization_boundary() {
     let config = Arc::new(config);
     // Valid current certificate, explicit authority denial, committed time before
     // the certificate existed, and connection loss after a real request write.
-    for selection in 0..12 {
+    for selection in 0..13 {
         let bulk = selection >= 4;
-        let scenario = selection % 4;
+        let scenario = if selection == 12 { 4 } else { selection % 4 };
         let mut body = if bulk {
             vec![55; 3 * 1024 * 1024]
         } else {
@@ -145,6 +157,8 @@ pub(super) fn check_authorization_boundary() {
             sends: 0,
             maximum_send: 0,
             maximum_receive: 0,
+            admitted: 0,
+            interrupt: scenario == 4,
         };
         let mut calls = 0;
         let mut authorize = |chain: &crate::TlsPeerCertificateChain| {
@@ -189,6 +203,7 @@ pub(super) fn check_authorization_boundary() {
         assert_eq!(calls, 1);
         match scenario {
             0 => {
+                assert_eq!(wire.admitted, body.len());
                 let response = result.unwrap();
                 assert_eq!(response.status, 201);
                 assert_eq!(response.body, if bulk { body.clone() } else { vec![] });
@@ -221,6 +236,12 @@ pub(super) fn check_authorization_boundary() {
                     std::slice::from_ref(&cert)
                 );
                 assert!(received.ends_with(&body));
+            }
+            4 => {
+                assert!(result.unwrap_err().request_may_have_been_dispatched());
+                let start = received.windows(4).position(|v| v == b"\r\n\r\n").unwrap() + 4;
+                assert_eq!(wire.admitted, super::super::TLS_PLAINTEXT_WINDOW);
+                assert_eq!(&received[start..], &body[..wire.admitted]);
             }
             _ => unreachable!(),
         }
