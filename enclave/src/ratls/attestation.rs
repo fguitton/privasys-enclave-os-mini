@@ -76,22 +76,28 @@ pub fn compute_report_data(spki_der: &[u8], binding: &[u8]) -> [u8; 64] {
     out
 }
 
-/// Push the node trust extensions: the attestation servers hash and every
-/// module's node trust OIDs. Values are read now, so a certificate built for a
-/// connection carries the current trust roots.
+/// Both ends of a mutual connection name the configured appraisers. An
+/// empty set carries no extension. Preserve the allocation refusal for callers.
+fn push_appraiser_set(
+    pool: &std::sync::Arc<enclave_os_common::allocation::AllocationPoolV1>,
+    extensions: &mut super::session::certificate_wire::Extensions,
+) -> super::session::certificate_wire::Result<()> {
+    if let Some(hash) = enclave_os_common::attestation_servers::hash() {
+        extensions.push(
+            pool,
+            enclave_os_common::oids::ATTESTATION_SERVERS_HASH_OID,
+            &hash,
+        )?;
+    }
+    Ok(())
+}
+
+/// Server leaves also carry every module's current node trust OIDs.
 fn push_node_trust(
     pool: &std::sync::Arc<enclave_os_common::allocation::AllocationPoolV1>,
     extensions: &mut super::session::certificate_wire::Extensions,
 ) -> Result<(), String> {
-    if let Some(h) = enclave_os_common::attestation_servers::hash() {
-        extensions
-            .push(
-                pool,
-                enclave_os_common::oids::ATTESTATION_SERVERS_HASH_OID,
-                &h,
-            )
-            .map_err(String::from)?;
-    }
+    push_appraiser_set(pool, extensions)?;
     crate::modules::visit_node_trust_oids(&mut |oid, value| {
         extensions
             .push(pool, oid, value)
@@ -265,12 +271,9 @@ fn leaf_validity(key: &LeafKey, now: u64) -> Result<(OffsetDateTime, OffsetDateT
     Ok((nb, na))
 }
 
-/// Mint this enclave's client identity for a mutual leg (a vault, an app-to-app
-/// call): a fresh key, the app's code digest (OID 4.2) and, when present, its
-/// app id (OID 4.1), signed by the CA, valid one hour, no evidence. Evidence for
-/// it is minted per connection with [`sgx_quote`] over the report_data the
-/// verifier predicts (`client_report_data`). Returns
-/// `(cert_chain_der, pkcs8_key_der, spki_hash)`.
+/// Mint a one-hour client credential for mutual RA-TLS. The CA signs a
+/// fresh key, the code digest, the optional app id and the configured
+/// appraiser set. Evidence is minted per connection with [`sgx_quote`].
 #[cfg(feature = "egress")]
 pub fn mint_client_identity(
     pool: &std::sync::Arc<enclave_os_common::allocation::AllocationPoolV1>,
@@ -304,6 +307,7 @@ pub fn mint_client_identity(
                 .map_err(certificate_error)?;
         }
     }
+    push_appraiser_set(pool, &mut oid_extensions).map_err(certificate_error)?;
     let nb = OffsetDateTime::from_unix_timestamp(now.saturating_sub(60) as i64)
         .map_err(|_| Refusal::Signing)?;
     let na = OffsetDateTime::from_unix_timestamp((now + CLIENT_IDENTITY_VALIDITY_SECS) as i64)

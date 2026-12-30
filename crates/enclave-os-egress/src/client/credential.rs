@@ -214,7 +214,9 @@ impl ClientCredential {
     pub(crate) fn key(&self) -> Arc<CertifiedKey> {
         self.0.key.clone()
     }
-    pub(crate) fn leaf(&self) -> Option<&[u8]> {
+    /// Borrow the public leaf DER without copying the credential or exposing its signer.
+    #[must_use]
+    pub fn leaf(&self) -> Option<&[u8]> {
         self.0.key.cert.first().map(AsRef::as_ref)
     }
     pub(crate) fn publish(&self) {
