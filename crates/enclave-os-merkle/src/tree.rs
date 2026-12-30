@@ -39,7 +39,7 @@
 //! `get` verifies every node against the in-memory root, so the host can
 //! not roll live reads back. `get_at` authenticates content against the
 //! *stored* root record for that version — the version→root binding for
-//! history is host-held until the sealed root-history lands (WS4+).
+//! history is held by the host.
 
 use std::collections::BTreeMap;
 
