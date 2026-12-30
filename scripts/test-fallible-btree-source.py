@@ -8,6 +8,7 @@ from pathlib import Path
 import runpy
 import shutil
 import tempfile
+import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -144,13 +145,14 @@ class Controls(unittest.TestCase):
         self.readonly_donor(library)
         (sysroot / 'bin').mkdir()
         compiler = sysroot / 'bin/rustc'
-        compiler.write_text('#!' + sys.executable + '\nimport sys\n'
+        compiler.write_text('#!' + sys.executable + '\nimport os, sys\n'
+                            + 'if "--probe-cargo-path" in sys.argv: print(os.environ["CARGO_BIN_EXE_sample-tool"]); sys.exit()\n'
                             + 'a=sys.argv[1:]\n'
                             + 'root=a[a.index("--sysroot")+1] if "--sysroot" in a else ' + repr(str(sysroot)) + '\n'
                             + 'print(root if "sysroot" in a else "rustc fixture\\nhost: x86_64-unknown-linux-gnu")\n')
         compiler.chmod(0o755)
         rustdoc = sysroot / 'bin/rustdoc'
-        rustdoc.write_text('#!/bin/sh\n')
+        rustdoc.write_bytes(compiler.read_bytes())
         rustdoc.chmod(0o755)
         os.environ['RUSTDOC'] = str(rustdoc)
         self.addCleanup(os.environ.pop, 'RUSTDOC', None)
@@ -169,6 +171,12 @@ class Controls(unittest.TestCase):
     def test_incomplete_owned_directory_is_replaced(self):
         functions, compiler, build_root = self.acquisition_fixture()
         owned, _, _, _ = functions['acquire'](compiler, build_root)
+        expected = str(self.root / 'target with spaces' / 'sample-tool')
+        for tool in ('rustc', 'rustdoc'):
+            actual = subprocess.check_output(
+                [str(owned / tool), '--probe-cargo-path'], text=True,
+                env={**os.environ, 'CARGO_BIN_EXE_sample-tool': expected})
+            self.assertEqual(actual, expected + '\n')
         # A killed acquisition leaves read-only library copies and no record.
         (owned / 'producer.json').unlink()
         again, _, _, _ = functions['acquire'](compiler, build_root)
