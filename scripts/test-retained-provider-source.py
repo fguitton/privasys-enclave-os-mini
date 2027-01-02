@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import runpy
 import shutil
@@ -35,7 +36,11 @@ def run(source, output):
             raise AssertionError('missing source refusal: ' + name)
 
     destination = output / 'valid'
-    functions['prepare'](source, destination)
+    previous_umask = os.umask(0o077)
+    try:
+        functions['prepare'](source, destination)
+    finally:
+        os.umask(previous_umask)
     runner['verify'](source, destination, functions)
     rows.append({'name': 'verified-acquisition', 'status': 'PASS'})
     refused('destination-exists', lambda: functions['prepare'](source, destination))
