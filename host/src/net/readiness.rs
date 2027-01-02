@@ -5,6 +5,12 @@ use anyhow::Result;
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
+#[cfg(sgx_mode_sim)]
+#[path = "send-pressure.rs"]
+mod send_pressure;
+#[cfg(sgx_mode_sim)]
+pub(crate) use send_pressure::Injection as SendPressureInjection;
+
 #[cfg(unix)]
 fn wait(
     socket: &std::net::TcpStream,
@@ -72,16 +78,29 @@ fn wait(
     Err(std::io::Error::from(std::io::ErrorKind::WouldBlock).into())
 }
 
-pub(crate) fn send(fd: i32, bytes: &[u8], wake: &DispatcherWake) -> Result<usize> {
+pub(crate) fn send(
+    fd: i32,
+    bytes: &[u8],
+    wake: &DispatcherWake,
+    #[cfg(sgx_mode_sim)] identity: Option<enclave_os_common::rpc::HonestRpcIdentity>,
+) -> Result<usize> {
     let revision = wake.execution_revision();
     let mut socket = owned_stream(fd)?;
+    #[cfg(sgx_mode_sim)]
+    let pressure = send_pressure::offer(identity, fd, &socket, bytes)?;
+    #[cfg(sgx_mode_sim)]
+    let bytes = &bytes[..pressure.length(bytes.len())];
     let deadline = Instant::now() + Duration::from_millis(100);
     loop {
         if wake.execution_cancelled() || wake.execution_revision() != revision {
             return Err(std::io::Error::from_raw_os_error(125).into());
         }
         match socket.write(bytes) {
-            Ok(count) => return Ok(count),
+            Ok(count) => {
+                #[cfg(sgx_mode_sim)]
+                pressure.accept(count)?;
+                return Ok(count);
+            }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 wait(&socket, true, deadline, wake, revision)?
             }
@@ -225,7 +244,15 @@ fn check_send_ready() {
     let (tx, rx) = mpsc::channel();
     let writer = {
         let wake = wake.clone();
-        std::thread::spawn(move || tx.send(send(fd, b"tail", &wake)).unwrap())
+        std::thread::spawn(move || {
+            tx.send(send(
+                fd,
+                b"tail",
+                &wake,
+                #[cfg(sgx_mode_sim)]
+                None,
+            )).unwrap()
+        })
     };
     let entered_by = Instant::now() + Duration::from_secs(1);
     while wake.execution_waits() == 0 {

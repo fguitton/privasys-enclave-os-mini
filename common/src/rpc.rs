@@ -26,6 +26,9 @@ use alloc::{string::String, string::ToString, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
+/// Prefix of the diagnostic payload for a zero-byte SIM execution send reply.
+pub const SIM_SEND_PRESSURE_REPLY: &[u8] = b"SIM-SEND-PRESSURE-1";
+
 // ========================================================================
 //  Method IDs
 // ========================================================================

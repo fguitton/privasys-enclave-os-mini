@@ -6,6 +6,8 @@
 pub mod listener;
 mod readiness;
 pub(crate) use readiness::{receive as execution_receive, send as execution_send};
+#[cfg(sgx_mode_sim)]
+pub(crate) use readiness::SendPressureInjection;
 
 pub use listener::*;
 

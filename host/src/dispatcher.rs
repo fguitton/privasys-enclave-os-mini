@@ -180,7 +180,12 @@ impl RpcDispatcher {
             if identity.method == RpcMethod::WorkerStorage {
                 self.handle_worker_storage(request.payload)
             } else {
-                self.dispatch_method(identity.method, request.payload)
+                self.dispatch_method(
+                    identity.method,
+                    request.payload,
+                    #[cfg(sgx_mode_sim)]
+                    Some(identity),
+                )
             }
         };
         let published = self.try_send_honest_response(identity, status, &payload);
@@ -246,7 +251,12 @@ impl RpcDispatcher {
             return;
         }
 
-        let (status, response_payload) = self.dispatch_method(method, payload);
+        let (status, response_payload) = self.dispatch_method(
+            method,
+            payload,
+            #[cfg(sgx_mode_sim)]
+            None,
+        );
 
         // Send response back to legacy Mini callers.
         let resp = rpc::encode_response_bounded(
@@ -261,13 +271,22 @@ impl RpcDispatcher {
         }
     }
 
-    fn dispatch_method(&self, method: RpcMethod, payload: &[u8]) -> (i32, Vec<u8>) {
+    fn dispatch_method(
+        &self,
+        method: RpcMethod,
+        payload: &[u8],
+        #[cfg(sgx_mode_sim)] identity: Option<HonestRpcIdentity>,
+    ) -> (i32, Vec<u8>) {
         match method {
             // ---- Network ----
             RpcMethod::NetTcpListen => self.handle_net_tcp_listen(payload),
             RpcMethod::NetTcpAccept => self.handle_net_tcp_accept(payload),
             RpcMethod::NetTcpConnect => self.handle_net_tcp_connect(payload),
-            RpcMethod::NetSend => self.handle_net_send(payload),
+            RpcMethod::NetSend => self.handle_net_send(
+                payload,
+                #[cfg(sgx_mode_sim)]
+                identity,
+            ),
             RpcMethod::NetRecv => self.handle_net_recv(payload),
             RpcMethod::NetClose => self.handle_net_close(payload),
 
@@ -350,19 +369,34 @@ impl RpcDispatcher {
         }
     }
 
-    fn handle_net_send(&self, payload: &[u8]) -> (i32, Vec<u8>) {
+    fn handle_net_send(
+        &self,
+        payload: &[u8],
+        #[cfg(sgx_mode_sim)] identity: Option<HonestRpcIdentity>,
+    ) -> (i32, Vec<u8>) {
         let (fd, data) = match rpc::decode_net_send_req(payload) {
             Some(r) => r,
             None => return (-1, Vec::new()),
         };
         let result = if self.role == RpcRole::Execution {
-            net::execution_send(fd, data, &self.wake)
+            net::execution_send(
+                fd,
+                data,
+                &self.wake,
+                #[cfg(sgx_mode_sim)]
+                identity,
+            )
         } else {
             net::tcp_send(fd, data)
         };
         match result {
             Ok(n) => (0, rpc::encode_i32(n as i32)),
             Err(e) => {
+                #[cfg(sgx_mode_sim)]
+                if let Some(injection) = e.downcast_ref::<net::SendPressureInjection>() {
+                    injection.log();
+                    return (-11, injection.payload());
+                }
                 error!("NetSend failed: {}", e);
                 (
                     if self.role == RpcRole::Execution {
