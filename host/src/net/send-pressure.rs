@@ -3,7 +3,7 @@
 use enclave_os_common::rpc::HonestRpcIdentity;
 use std::{
     io::{self, Read},
-    net::TcpStream,
+    net::{SocketAddr, TcpStream},
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -19,15 +19,18 @@ pub(crate) struct Injection {
     fd: i32,
     port: u16,
     deadline_ms: u64,
+    socket_local: SocketAddr,
+    socket_peer: SocketAddr,
 }
 
 impl Injection {
     pub(crate) fn log(&self) {
         let identity = self.identity;
         log::info!(
-            "HONEST-SIM-SEND-INJECTION: {{\"local\":{},\"local_generation\":{},\"operation\":{},\"socket\":{},\"port\":{},\"completed_wire_bytes\":{},\"accepted_bytes\":0,\"deadline_ms\":{}}}",
+            "HONEST-SIM-SEND-INJECTION: {{\"local\":{},\"local_generation\":{},\"operation\":{},\"socket\":{},\"port\":{},\"completed_wire_bytes\":{},\"accepted_bytes\":0,\"deadline_ms\":{},\"pid\":{},\"socket_local\":\"{}\",\"socket_peer\":\"{}\"}}",
             identity.node_id, identity.node_generation, identity.operation_id, self.fd, self.port,
-            TLS_HEADER + FULL_TLS_PAYLOAD, self.deadline_ms,
+            TLS_HEADER + FULL_TLS_PAYLOAD, self.deadline_ms, std::process::id(), self.socket_local,
+            self.socket_peer,
         );
     }
 
@@ -167,6 +170,8 @@ pub(super) fn offer(
             fd,
             port,
             deadline_ms,
+            socket_local: socket.local_addr()?,
+            socket_peer: socket.peer_addr()?,
         }
         .into());
     }
